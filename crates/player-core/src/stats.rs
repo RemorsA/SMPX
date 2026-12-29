@@ -48,19 +48,9 @@ impl PlayStats {
         store::save(self, path)
     }
 
-    /// То же с другими путями треков: синхронизация пишет их от папки с музыкой.
+    /// То же с другими путями треков: резервная копия пишет их от папки с музыкой.
     pub fn map_paths(&self, map: impl Fn(&str) -> String) -> Self {
         Self { plays: self.plays.iter().map(|(path, record)| (map(path), *record)).collect() }
-    }
-
-    /// Добавляет прослушивания из другой копии: у трека остаётся большее число и более
-    /// позднее время (копии одного и того же счёта, складывать нельзя).
-    pub fn merge(&mut self, other: &Self) {
-        for (path, record) in &other.plays {
-            let mine = self.plays.entry(path.clone()).or_default();
-            mine.count = mine.count.max(record.count);
-            mine.last = mine.last.max(record.last);
-        }
     }
 
     /// Ещё одно прослушивание трека; возвращает его запись.
@@ -110,16 +100,9 @@ impl Favorites {
         self.favorites.contains_key(&key(path))
     }
 
-    /// То же с другими путями треков: синхронизация пишет их от папки с музыкой.
+    /// То же с другими путями треков: резервная копия пишет их от папки с музыкой.
     pub fn map_paths(&self, map: impl Fn(&str) -> String) -> Self {
         Self { favorites: self.favorites.iter().map(|(path, added)| (map(path), *added)).collect() }
-    }
-
-    /// Добавляет избранное из другой копии: треки, которых здесь нет.
-    pub fn merge(&mut self, other: &Self) {
-        for (path, added) in &other.favorites {
-            self.favorites.entry(path.clone()).or_insert(*added);
-        }
     }
 
     /// Добавить или убрать. `true` - что-то поменялось.

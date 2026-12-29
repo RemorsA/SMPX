@@ -458,22 +458,6 @@ impl SearchHistory {
         true
     }
 
-    /// Добавляет в конец запросы и сортировки из другой копии, которых здесь нет.
-    pub fn merge(&mut self, other: &Self) {
-        for query in &other.queries {
-            if !self.queries.iter().any(|old| old.same_as(query)) {
-                self.queries.push(query.clone());
-            }
-        }
-        self.queries.truncate(HISTORY_LIMIT);
-        for saved in &other.sorts {
-            if !self.sorts.iter().any(|old| old.query.same_as(&saved.query)) {
-                self.sorts.push(saved.clone());
-            }
-        }
-        self.sorts.truncate(SORTS_LIMIT);
-    }
-
     /// Убрать все запросы. Порядок сортировки списков остаётся. `true` - что-то было.
     pub fn clear(&mut self) -> bool {
         let had = !self.queries.is_empty();

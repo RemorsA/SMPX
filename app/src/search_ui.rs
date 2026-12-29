@@ -306,16 +306,12 @@ impl App {
         if self.history.queries.is_empty() {
             return;
         }
-        self.ui.set_confirm_title(tr("Очистить историю поиска?", "Clear the search history?").into());
         let count = text::queries_label(self.history.queries.len());
         let message = tr(
             format!("Из истории пропадут все запросы: {count}. Вернуть их не получится."),
             format!("All queries leave the history: {count}. They cannot be brought back."),
         );
-        self.ui.set_confirm_message(message.into());
-        self.ui.set_confirm_button(tr("Очистить", "Clear").into());
-        self.confirm = Confirm::ClearHistory;
-        self.ui.set_confirm_open(true);
+        self.ask(Confirm::ClearHistory, tr("Очистить историю поиска?", "Clear the search history?"), &message, tr("Очистить", "Clear"), None);
     }
 
     /// Подтвердили очистку: запросы уходят, порядок сортировки списков остаётся.

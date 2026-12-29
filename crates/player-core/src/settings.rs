@@ -56,12 +56,12 @@ pub struct Settings {
     pub volume: f32,
     /// Язык окна; по умолчанию - по локали системы.
     pub language: Language,
-    /// Автобэкап (`sync`) в папку `sync_dir`: после каждого изменения - в файл там, более
-    /// позднее оттуда - к себе. По умолчанию выключен. Старый ключ `auto_backup` (автокопия по
-    /// расписанию, до 27.12.2026) при чтении пропускается.
+    /// Автобэкап (`sync`) в папку `sync_dir`: после каждого изменения - копия в файл там.
+    /// По умолчанию выключен. Старый ключ `auto_backup` (автокопия по расписанию,
+    /// до 27.12.2026) при чтении пропускается.
     pub sync: bool,
-    /// Папка автобэкапа: выбирает пользователь (после 1.0.0; в ней - всегда `smpx-backups` в
-    /// папке с музыкой, такие настройки переходят через `upgrade_sync_dir`). `None` - не выбрана.
+    /// Папка автобэкапа: выбирает пользователь. `None` - не выбрана (в 1.0.0 и раньше папки в
+    /// настройках не было - `drop_sync_without_dir`).
     pub sync_dir: Option<PathBuf>,
     /// Спектр (полосы) под играющим треком и на экране «Сейчас играет». Выключен - спектр
     /// не считается, кадры окна реже (раздел «ОПТИМИЗАЦИЯ»). В файле - прежний ключ
@@ -135,19 +135,21 @@ impl Settings {
         }
     }
 
-    /// Только общее с другими устройствами, своё - по умолчанию: это пишется в файл синхронизации.
+    /// Только общее с другими устройствами, своё - по умолчанию: это пишется в резервную копию.
     pub fn shared(&self) -> Settings {
         Settings::default().with_shared(self)
     }
 
-    /// Настройки 1.0.0 и раньше: автобэкап включён, а папки у него нет - она была всегда
-    /// `smpx-backups` в папке с музыкой, там и остаётся. `true` - поменялось, стоит записать.
-    pub fn upgrade_sync_dir(&mut self) -> bool {
-        if !self.sync || self.sync_dir.is_some() {
-            return false;
+    /// Настройки 1.0.0 и раньше: автобэкап включён, а папки у него нет (она была всегда
+    /// `smpx-backups` в папке с музыкой). Такой папки больше нет (решение пользователя
+    /// 29.12.2026): автобэкап выключается, пока папку не выберут. `true` - поменялось, стоит
+    /// записать.
+    pub fn drop_sync_without_dir(&mut self) -> bool {
+        let drop = self.sync && self.sync_dir.is_none();
+        if drop {
+            self.sync = false;
         }
-        self.sync_dir = crate::backup::default_dir(self.music_dir.as_deref());
-        self.sync_dir.is_some()
+        drop
     }
 
     /// Громкость для запуска: из файла, а если там ерунда (ноль, больше 100, не число) -
@@ -492,21 +494,18 @@ mod tests {
     }
 
     #[test]
-    fn old_auto_backup_keeps_its_folder_in_the_music_folder() {
+    fn old_auto_backup_without_a_folder_turns_off() {
         let music = PathBuf::from("/home/u/Music");
-        let mut on = Settings { music_dir: Some(music.clone()), sync: true, ..Settings::default() };
-        assert!(on.upgrade_sync_dir());
-        assert_eq!(on.sync_dir, Some(music.join(crate::backup::AUTO_FOLDER)));
-        assert!(!on.upgrade_sync_dir(), "второй раз ничего не меняется");
+        let mut old = Settings { music_dir: Some(music.clone()), sync: true, ..Settings::default() };
+        assert!(old.drop_sync_without_dir());
+        assert!(!old.sync && old.sync_dir.is_none());
+        assert!(!old.drop_sync_without_dir(), "второй раз ничего не меняется");
 
-        // Выключен или папка уже выбрана - не трогается.
-        let mut off = Settings { music_dir: Some(music.clone()), ..Settings::default() };
-        assert!(!off.upgrade_sync_dir() && off.sync_dir.is_none());
-        let chosen = PathBuf::from("/home/u/Sync");
+        // Папка уже выбрана - не трогается.
+        let chosen = PathBuf::from("/home/u/Backups");
         let mut picked = Settings { music_dir: Some(music), sync: true, sync_dir: Some(chosen.clone()), ..Settings::default() };
-        assert!(!picked.upgrade_sync_dir());
-        assert_eq!(picked.sync_dir, Some(chosen));
-        assert!(!Settings { sync: true, ..Settings::default() }.upgrade_sync_dir(), "без папки с музыкой некуда");
+        assert!(!picked.drop_sync_without_dir());
+        assert!(picked.sync && picked.sync_dir == Some(chosen));
     }
 
     #[test]

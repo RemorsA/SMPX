@@ -5,10 +5,8 @@
 //! и место, где остановились, - содержимое их файлов как есть. После переустановки плеера
 //! достаточно восстановить копию: остальное на месте, пока музыка лежит по тем же путям.
 //!
-//! Папка копий - `AUTO_FOLDER` в папке с музыкой: диалоги копий открываются в ней, там же
-//! лежат файлы синхронизации (`sync`), а после переустановки, выбрав ту же папку, плеер
-//! находит там копию (`latest`). Автокопий по расписанию больше нет (до 27.12.2026 были):
-//! их место заняла синхронизация.
+//! Это копия старого вида («Сохранить копию…» до 28.12.2026): «Импорт» её ещё читает. Новые
+//! копии (экспорт и автобэкап) - формат `sync`.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -31,8 +29,6 @@ use crate::{playlists, store};
 /// Метка формата в начале файла: чужой `.toml` не примется за копию.
 const FORMAT: &str = "smpx-backup";
 const VERSION: u32 = 1;
-/// Папка копий и синхронизации внутри папки с музыкой.
-pub const AUTO_FOLDER: &str = "smpx-backups";
 
 /// Содержимое копии. Файла не было - поле пустое, при восстановлении он не трогается.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -246,25 +242,6 @@ pub fn file_name(prefix: &str, now: SystemTime) -> String {
     )
 }
 
-/// Папка копий и синхронизации для этой папки с музыкой; та не выбрана - `None`.
-pub fn default_dir(music_dir: Option<&Path>) -> Option<PathBuf> {
-    music_dir.map(|dir| dir.join(AUTO_FOLDER))
-}
-
-/// Самая свежая копия плеера в папке (автокопии и сохранённые вручную, по времени записи файла).
-/// Чужие и повреждённые `.toml` пропускаются. Папки нет или копий в ней нет - `None`.
-pub fn latest(dir: &Path) -> Option<(PathBuf, Backup)> {
-    let mut files: Vec<(SystemTime, PathBuf)> = fs::read_dir(dir)
-        .ok()?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "toml") && path.is_file())
-        .map(|path| (fs::metadata(&path).and_then(|meta| meta.modified()).unwrap_or(SystemTime::UNIX_EPOCH), path))
-        .collect();
-    files.sort();
-    files.into_iter().rev().find_map(|(_, path)| read(&path).ok().map(|copy| (path, copy)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,42 +351,9 @@ mod tests {
     }
 
     #[test]
-    fn latest_picks_the_newest_copy_and_skips_foreign_files() {
-        let from = tempfile::tempdir().unwrap();
-        let src = sources(from.path());
-        Settings::default().save(src.settings.as_ref().unwrap()).unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        assert!(latest(dir.path()).is_none());
-        assert!(latest(&dir.path().join("absent")).is_none());
-
-        let stamp = |name: &str, seconds: u64| {
-            let path = dir.path().join(name);
-            fs::File::options().write(true).open(&path).unwrap().set_modified(at(seconds)).unwrap();
-            path
-        };
-        write(&collect(&src, at(SUNDAY_NOON)).unwrap(), &dir.path().join("old.toml")).unwrap();
-        stamp("old.toml", SUNDAY_NOON);
-        write(&collect(&src, at(SUNDAY_NOON + 60)).unwrap(), &dir.path().join("new.toml")).unwrap();
-        let newest = stamp("new.toml", SUNDAY_NOON + 60);
-        // Свежее всех, но не копия плеера.
-        fs::write(dir.path().join("other.toml"), "x = 1\n").unwrap();
-        stamp("other.toml", SUNDAY_NOON + 120);
-
-        let (path, copy) = latest(dir.path()).unwrap();
-        assert_eq!(path, newest);
-        assert!(copy.settings.is_some());
-    }
-
-    #[test]
     fn file_names_carry_the_date() {
         let name = file_name("copy-", at(SUNDAY_NOON));
         assert!(name.starts_with("copy-") && name.ends_with(".toml"), "{name}");
         assert_eq!(name.len(), "copy-".len() + "2026-12-27_12-00.toml".len());
-    }
-
-    #[test]
-    fn copies_folder_is_inside_the_music_folder() {
-        assert_eq!(default_dir(None), None);
-        assert_eq!(default_dir(Some(Path::new("/srv/music"))), Some(PathBuf::from("/srv/music").join(AUTO_FOLDER)));
     }
 }

@@ -1,7 +1,8 @@
-//! Резервная копия: «Экспорт» пишет всё переносимое (как в автобэкапе, `player_core::sync`) в
-//! файл `smpx-backup-ГГГГ-ММ-ДД_чч-мм.toml` в выбранной папке, «Импорт» читает такой файл (или
-//! копию старого вида, `player_core::backup`) и после подтверждения заменяет им здешнее.
-//! Пришедшее импортом и автобэкапом (`sync_ui`) сразу перестраивает окно.
+//! Резервная копия: «Экспорт» пишет то же, что автобэкап (`player_core::sync`), в файл
+//! `smpx-backup-ГГГГ-ММ-ДД_чч-мм.toml` в выбранной папке, «Импорт» читает такой файл, файл
+//! автобэкапа (с этого устройства или с другого: Linux и Android взаимозаменяемы) или копию
+//! старого вида (`player_core::backup`) и после подтверждения заменяет им здешнее. Пришедшее
+//! сразу перестраивает окно.
 
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -14,7 +15,7 @@ use player_core::resume::Resume;
 use player_core::search::SearchHistory;
 use player_core::settings::Settings;
 use player_core::stats::{Favorites, PlayStats};
-use player_core::sync::{self, Part, Stamps, SyncFile};
+use player_core::sync::{self, SyncFile};
 use slint::SharedString;
 
 use crate::app::{App, Confirm};
@@ -36,7 +37,7 @@ impl App {
         let now = SystemTime::now();
         let path = dir.join(sync::export_name(now));
         let written = sync::collect(&self.sync_sources(), self.settings.music_dir.as_deref()).and_then(|shared| {
-            let file = SyncFile::new(&self.sync_state, Stamps::all(sync::millis(now)), shared);
+            let file = SyncFile::new(&self.sync_state, now, shared);
             sync::write(&file, &path)
         });
         let status = match written {
@@ -81,27 +82,23 @@ impl App {
             }
             Import::Legacy(old) => old.created.clone(),
         };
-        self.ui.set_confirm_title(tr("Импортировать резервную копию?", "Import the backup?").into());
         let message = tr(
             format!("Настройки, избранное, плейлисты, история поиска и прослушивания заменятся данными из копии ({from})."),
             format!("Settings, favorites, playlists, search history and play counts will be replaced with the data from the backup ({from})."),
         );
-        self.ui.set_confirm_message(message.into());
-        self.ui.set_confirm_button(tr("Импортировать", "Import").into());
         self.import = Some(import);
-        self.confirm = Confirm::Import;
-        self.ui.set_confirm_open(true);
+        self.ask(Confirm::Import, tr("Импортировать резервную копию?", "Import the backup?"), &message, tr("Импортировать", "Import"), None);
     }
 
-    /// «Импортировать» в подтверждении: файлы, затем окно. Автобэкап включён - тик увидит
-    /// изменения и запишет их в папку.
+    /// «Импортировать» в подтверждении: файлы, затем окно. Автобэкап включён - он увидит
+    /// изменения и запишет их в свою папку.
     pub(crate) fn confirm_import(&mut self) {
         self.ui.set_confirm_open(false);
         let Some(import) = self.import.take() else {
             return;
         };
         let restored = match import {
-            Import::Sync(file) => sync::apply(&file.shared, &Part::ALL, &self.sync_sources(), self.settings.music_dir.as_deref())
+            Import::Sync(file) => sync::apply(&file.shared, &self.sync_sources(), self.settings.music_dir.as_deref())
                 .map(|()| Restored {
                     settings: Some(self.settings.with_shared(&file.shared.settings)),
                     search_history: true,
@@ -174,8 +171,8 @@ impl App {
         if let Some(settings) = restored.settings.clone() {
             self.apply_settings(settings);
         }
-        // Даты и место ложатся на треки при скане; другая папка уже сканируется. Одни
-        // прослушивания (синхронизация) - сразу на треки, без скана.
+        // Даты и место ложатся на треки при скане; другая папка уже сканируется. Прослушивания
+        // без дат (новая копия) - сразу на треки, без скана.
         if self.scan_generation == generation {
             if restored.added || restored.resume {
                 self.rescan();
@@ -198,13 +195,12 @@ impl App {
         if (old.spectrum, old.animations) != (self.settings.spectrum, self.settings.animations) {
             self.apply_optimization();
         }
-        // Эквалайзер переносится автобэкапом: пришёл другой - сразу в звук и в окно.
+        // Эквалайзер есть в копии: пришёл другой - сразу в звук и в окно.
         if old.eq != self.settings.eq {
             self.apply_eq();
         }
         self.ui.set_repeat_mode(crate::player_ui::repeat_to_ui(self.settings.repeat));
-        // Порядок «Перемешать» - заново, только если режим поменялся: синхронизация приносит
-        // настройки после каждой правки на другом устройстве, очередь не должна прыгать.
+        // Порядок «Перемешать» - заново, только если режим поменялся: очередь не должна прыгать.
         if old.shuffle != self.settings.shuffle {
             self.shuffled = crate::player_ui::Shuffled::default();
         }
@@ -214,8 +210,8 @@ impl App {
         self.shown_time = None;
         self.show_time();
         self.apply_language();
-        // Громкость телефона - его системная, из копии её не ставить. В синхронизации громкость
-        // своя у устройства и не меняется: звук, убранный ползунком, так и остаётся убранным.
+        // Громкость телефона - его системная, из копии её не ставить. В новой копии громкости нет
+        // (своя у устройства): звук, убранный ползунком, так и остаётся убранным.
         if !self.system_volume && old.volume != self.settings.volume {
             self.volume_changed(self.settings.start_volume());
         }

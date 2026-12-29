@@ -269,6 +269,9 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     ui.on_track_action(|action| {
         with_app(|app| app.track_action(action));
     });
+    ui.on_confirm_declined(|| {
+        with_app(App::confirm_declined);
+    });
     ui.on_confirm_accepted(|| {
         with_app(App::confirm_accepted);
     });
@@ -481,7 +484,7 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
         with_app(App::back_pressed);
     });
 
-    // Автобэкап: сверка сразу, дальше раз в 2 с.
+    // Автобэкап: проверка сразу, дальше раз в 2 с.
     with_app(App::restart_sync);
 }
 

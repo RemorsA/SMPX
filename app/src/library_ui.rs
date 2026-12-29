@@ -4,7 +4,6 @@ use std::io;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use player_core::backup;
 use player_core::library::{self, SortOrder, Track};
 use player_core::library_cache::LibraryCache;
 use player_core::watch::{self, FolderWatcher};
@@ -274,10 +273,9 @@ impl App {
         if !self.settings.watch_music_dir {
             return;
         }
-        // Автобэкап в папке с музыкой - не повод пересканировать библиотеку. Папки нет или
-        // это сама папка с музыкой - пропускается `smpx-backups`: туда писал автобэкап в
-        // 1.0.0 и раньше.
-        let ignore = self.settings.sync_dir.clone().filter(|sync| sync != dir).or_else(|| backup::default_dir(Some(dir)));
+        // Автобэкап в папке с музыкой - не повод пересканировать библиотеку (если это не сама
+        // папка с музыкой: тогда слежение не видело бы ничего).
+        let ignore = self.settings.sync_dir.clone().filter(|sync| sync != dir);
         match FolderWatcher::start(dir, watch::DEBOUNCE, ignore, || in_main_thread(App::rescan)) {
             Ok(watcher) => self.watcher = Some(watcher),
             Err(err) => {

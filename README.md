@@ -29,7 +29,7 @@ Written in Rust with a [Slint](https://slint.dev) UI: no web engine, no async ru
 - **Tag editor**, including cover art
 - **Interface color from the cover** of the playing track; dark and light themes
 - **Resumes** where you stopped, even after a restart
-- **Backup**: export settings, playlists, favorites, search history and play counts to a file and import them back; **auto backup** keeps them in one file in a folder you choose. If that folder is synced between devices (Syncthing or similar), the devices stay in sync too
+- **Backup**: export settings, playlists, favorites, search history and play counts to a file and import them back; **auto backup** saves them to a folder you choose after every change. A backup from Linux imports on Android and the other way round
 - English and Russian
 - Formats: MP3, AAC / M4A, FLAC, Ogg Vorbis, WAV
 
@@ -99,7 +99,7 @@ To update, install a newer APK over the old one: the data stays.
 
 **Folder playlists.** If the music folder has folders inside (`Music/Rock`, `Music/Soundtracks`), each one is a playlist on the **Playlists** tab with every track from it and its subfolders. There is nothing to create: add or move files and the list follows. Turn it off in **Settings** → **LIBRARY** → **Folder playlists**.
 
-**Equalizer.** The button with three sliders next to **Shuffle**: on the right of the time line under the seek bar, or on the **Now playing** screen. Pick a preset or drag the bands (±12 dB); moving a band turns the preset into **Custom**, a double click puts a band back to zero. The equalizer is built into the player, so it sounds the same on Linux and Android with any output, and auto backup carries it to your other devices. The spectrum under the playing track can be turned off in **OPTIMIZATION** → **Spectrum**.
+**Equalizer.** The button with three sliders next to **Shuffle**: on the right of the time line under the seek bar, or on the **Now playing** screen. Pick a preset or drag the bands (±12 dB); moving a band turns the preset into **Custom**, a double click puts a band back to zero. The equalizer is built into the player, so it sounds the same on Linux and Android with any output, and a backup carries it to your other devices. The spectrum under the playing track can be turned off in **OPTIMIZATION** → **Spectrum**.
 
 **Track menu.** Right-click a track or press **⋯**: artist and album links, **About track** (all tags, **Edit** to change them and the cover), **Bookmarks**, **Add to favorites**, **Add to playlist**, **Select** (several tracks at once) and **Delete track** (to the trash on Linux).
 
@@ -113,7 +113,7 @@ Don’t Look Any Further by Dennis Edwards (1984)
 Caribbean Queen by Billy Ocean (1984)
 ```
 
-**Backup.** **Settings** → **BACKUP**. **Export** saves settings, playlists, favorites, search history and play counts to `smpx-backup-YYYY-MM-DD_hh-mm.toml` in the folder you pick; **Import** takes such a file and, after a confirmation, replaces the data here with it. **Auto backup** is off by default: turn it on and choose a folder, and the player keeps its data there in one file, `smpx-backup.toml`, rewriting it after every change. After a reinstall, turn it on with the same folder: the player merges the file with what it has, nothing is lost. With that folder synced between a computer and a phone (Syncthing or similar), all devices share the file: each part (settings, search history, favorites, playlists) comes from where it changed last, and play counts from all devices add up. Device-own settings (music folder, volume, sound output) are not shared. Auto backup used to live in `smpx-backups` inside the music folder; an existing setup keeps that folder.
+**Backup.** **Settings** → **BACKUP**. **Export** saves settings, playlists, favorites, search history and play counts to `smpx-backup-YYYY-MM-DD_hh-mm.toml` in the folder you pick; **Import** takes such a file and, after a confirmation, replaces the data here with it. **Auto backup** is off by default: turn it on and choose a folder, and the player saves its data there to one file, `smpx-backup.toml`, after every change. It only writes: to restore, use **Import** and pick that file. If the folder already has a backup from another device or an earlier install, the player asks whether to overwrite it or choose another folder. Backups are interchangeable: a file from a computer imports on a phone and the other way round, track paths follow each device's music folder. Device-own settings (music folder, volume, sound output) are not in the backup. The `smpx-backups` folder inside the music folder is no longer used: after an update, choose the auto backup folder again.
 
 **Playing with the window closed.** **Settings** → **SOUND** → **Keep playing after the window is closed**. On Linux the player keeps going in the background and stays in the desktop media panel; on Android it keeps playing after the app is swiped away from recent apps.
 

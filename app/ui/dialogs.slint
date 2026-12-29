@@ -509,12 +509,15 @@ export component SortPanel inherits DialogOverlay {
     }
 }
 
-// Подтверждение удаления: что удаляется и куда, «Отмена» и красная кнопка.
+// Подтверждение: что произойдёт, вторая кнопка (обычно «Отмена») и красная кнопка.
 export component ConfirmPanel inherits DialogOverlay {
     in property <string> title;
     in property <string> message;
     in property <string> confirm-text: @tr("Удалить");
+    // Вторая кнопка: окно закрывается и зовёт `declined` (у «Отмены» он ничего не делает).
+    in property <string> cancel-text: @tr("Отмена");
     callback confirm();
+    callback declined();
 
     // Enter - красная кнопка: удаление уходит в корзину, его можно вернуть.
     key(event) => {
@@ -552,9 +555,10 @@ export component ConfirmPanel inherits DialogOverlay {
                 spacing: 8px;
 
                 TextButton {
-                    text: @tr("Отмена");
+                    text: root.cancel-text;
                     clicked => {
                         root.close();
+                        root.declined();
                     }
                 }
 

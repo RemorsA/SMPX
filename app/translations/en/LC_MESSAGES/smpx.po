@@ -11,23 +11,27 @@ msgstr ""
 msgid "В корзину"
 msgstr "Move to trash"
 
-#: app-window.slint:805
+#: app-window.slint:100
+msgid "Отмена"
+msgstr "Cancel"
+
+#: app-window.slint:808
 msgid "Нужен доступ к файлам"
 msgstr "File access needed"
 
-#: app-window.slint:813
+#: app-window.slint:816
 msgid "Плеер читает музыку прямо из памяти телефона. Разрешите ему доступ ко всем файлам и вернитесь сюда."
 msgstr "The player reads music straight from the phone storage. Allow it to access all files and come back here."
 
-#: app-window.slint:827
+#: app-window.slint:830
 msgid "Разрешить доступ"
 msgstr "Allow access"
 
-#: app-window.slint:844
+#: app-window.slint:847
 msgid "Папка с музыкой не выбрана"
 msgstr "No music folder chosen"
 
-#: app-window.slint:856
+#: app-window.slint:859
 msgid "Открыть настройки"
 msgstr "Open settings"
 
@@ -70,10 +74,6 @@ msgstr "No bookmarks."
 #: bookmarks.slint:600
 msgid "Добавить на {}"
 msgstr "Add at {}"
-
-#: bookmarks.slint:623
-msgid "Отмена"
-msgstr "Cancel"
 
 #: bookmarks.slint:623
 msgid "Закрыть"
@@ -135,31 +135,31 @@ msgstr "Descending"
 msgid "Удалить"
 msgstr "Delete"
 
-#: dialogs.slint:725
+#: dialogs.slint:729
 msgid "Наверх"
 msgstr "Up"
 
-#: dialogs.slint:795
+#: dialogs.slint:799
 msgid "Выбрать эту папку"
 msgstr "Choose this folder"
 
-#: dialogs.slint:844
+#: dialogs.slint:848
 msgid "Новый плейлист"
 msgstr "New playlist"
 
-#: dialogs.slint:869
+#: dialogs.slint:873
 msgid "Название плейлиста"
 msgstr "Playlist name"
 
-#: dialogs.slint:879
+#: dialogs.slint:883
 msgid "Создать"
 msgstr "Create"
 
-#: dialogs.slint:955
+#: dialogs.slint:959
 msgid "уже здесь · {}"
 msgstr "already here · {}"
 
-#: dialogs.slint:1041
+#: dialogs.slint:1045
 msgid "Плейлистов пока нет: создайте первый."
 msgstr "No playlists yet: create the first one."
 

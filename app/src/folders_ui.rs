@@ -9,7 +9,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use player_core::backup::AUTO_FOLDER;
 use player_core::folders::{self, Entry};
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -112,7 +111,8 @@ impl App {
         match (purpose, path) {
             (PickFor::MusicDir, Some(dir)) => self.set_music_dir(&dir.to_string_lossy()),
             (PickFor::SyncDir, Some(dir)) => self.set_sync_dir(&dir.to_string_lossy()),
-            // Включали автобэкап без папки: переключатель - обратно.
+            // Включали автобэкап без папки или искали другую вместо папки с чужой копией:
+            // автобэкап остаётся выключенным.
             (PickFor::SyncDir, None) => self.show_sync(),
             (PickFor::Export, Some(dir)) => self.export_backup(&dir),
             (PickFor::Import, Some(file)) => self.read_import(file),
@@ -192,10 +192,9 @@ impl App {
         let generation = self.folders.generation;
         let purpose = self.folders.purpose;
         thread::spawn(move || {
-            // Файлы - только для импорта; папку автобэкапа в папке с музыкой не выбирают.
+            // Файлы - только для импорта.
             let files = (purpose == PickFor::Import).then_some("toml");
-            let hide = (purpose == PickFor::MusicDir).then_some(AUTO_FOLDER);
-            let listed = folders::entries(&dir, files, hide);
+            let listed = folders::entries(&dir, files);
             in_main_thread(move |app| app.folder_listed(generation, dir, listed));
         });
     }

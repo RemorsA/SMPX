@@ -109,7 +109,7 @@ pub fn delete(dir: &Path, name: &str) -> io::Result<()> {
     fs::remove_file(file(dir, name))
 }
 
-/// Пишет плейлист целиком (синхронизация заменяет им прежний).
+/// Пишет плейлист целиком (импорт копии заменяет им прежний).
 pub fn write(dir: &Path, name: &str, paths: &[PathBuf]) -> io::Result<()> {
     save(dir, name, paths)
 }

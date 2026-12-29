@@ -421,12 +421,18 @@ impl App {
                 )
             }
         };
-        self.ui.set_confirm_title(title.into());
-        self.ui.set_confirm_message(message.into());
-        self.ui.set_confirm_button(tr("В корзину", "Move to trash").into());
-        self.confirm = Confirm::Delete;
         self.delete_paths = paths;
         self.delete_selection = selection;
+        self.ask(Confirm::Delete, &title, &message, tr("В корзину", "Move to trash"), None);
+    }
+
+    /// Окно подтверждения: `button` - красная кнопка, `cancel` - вторая (`None` - «Отмена»).
+    pub(crate) fn ask(&mut self, kind: Confirm, title: &str, message: &str, button: &str, cancel: Option<&str>) {
+        self.ui.set_confirm_title(title.into());
+        self.ui.set_confirm_message(message.into());
+        self.ui.set_confirm_button(button.into());
+        self.ui.set_confirm_cancel(cancel.unwrap_or(tr("Отмена", "Cancel")).into());
+        self.confirm = kind;
         self.ui.set_confirm_open(true);
     }
 
@@ -436,6 +442,14 @@ impl App {
             Confirm::Delete => self.confirm_delete(),
             Confirm::ClearHistory => self.search_clear_history(),
             Confirm::Import => self.confirm_import(),
+            Confirm::Overwrite => self.sync_overwrite(),
+        }
+    }
+
+    /// Вторая кнопка в окне подтверждения (окно уже закрыто): «Отмена» ничего не делает.
+    pub fn confirm_declined(&mut self) {
+        if self.confirm == Confirm::Overwrite {
+            self.pick(crate::folders_ui::PickFor::SyncDir);
         }
     }
 

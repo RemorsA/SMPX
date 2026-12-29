@@ -44,6 +44,8 @@ pub enum Confirm {
     ClearHistory,
     /// Импорт резервной копии `App::import`.
     Import,
+    /// В папке автобэкапа - чужая копия: перезаписать или выбрать другую папку.
+    Overwrite,
 }
 
 pub struct App {
@@ -219,24 +221,17 @@ pub struct App {
     pub edit: Option<EditState>,
 
     // Автобэкап в выбранную папку (`sync_ui`).
-    /// Имя устройства, с какой папкой сверялись и от каких изменений файла идут здешние разделы
-    /// (`sync.toml` в папке данных).
+    /// Имя устройства (`sync.toml` в папке данных): по нему видно, своя ли копия в папке.
     pub sync_state: player_core::sync::SyncState,
-    pub sync_state_path: Option<PathBuf>,
-    /// Раз в 2 с, пока автобэкап включён: свои изменения и файл в папке.
+    /// Раз в 2 с, пока автобэкап включён: не поменялось ли своё.
     pub sync_timer: Timer,
-    /// Переносимое, как оно здесь после прошлой сверки (пути от папки с музыкой); `None` -
-    /// автобэкап не идёт или сверки ещё не было.
+    /// Что лежит в файле автобэкапа (пути от папки с музыкой); `None` - неизвестно, при
+    /// следующей проверке файл перепишется, если в нём не то.
     pub sync_shared: Option<player_core::sync::Shared>,
     /// Время записи своих файлов (настройки, история, избранное, прослушивания, папка плейлистов):
     /// не изменилось - нечего и перечитывать.
-    pub sync_local_stamps: Vec<Option<SystemTime>>,
-    /// Файл автобэкапа и копии спора со временем записи при прошлой проверке.
-    pub sync_remote_stamps: Vec<(PathBuf, SystemTime)>,
-    /// Своё изменилось (время уже в `sync_state`), а файл ещё не записан: запишется, когда
-    /// пару секунд ничего не меняется.
-    pub sync_pending: bool,
-    /// Что было последним: записано своё, взято из файла или ошибка.
+    pub sync_times: Vec<Option<SystemTime>>,
+    /// Что было последним: записано или ошибка.
     pub sync_last: Option<crate::sync_ui::SyncEvent>,
     /// Прочитанная резервная копия: ждёт ответа «Импортировать?».
     pub import: Option<crate::backup_ui::Import>,
@@ -303,8 +298,7 @@ impl App {
         playback.set_equalizer(settings.eq.active());
         crate::sound_ui::show_eq(&ui, &settings.eq);
 
-        let sync_state_path = player_core::sync::SyncState::default_path();
-        let sync_state = player_core::sync::SyncState::load(sync_state_path.as_deref());
+        let sync_state = player_core::sync::SyncState::load(player_core::sync::SyncState::default_path().as_deref());
 
         let resume_path = Resume::default_path();
         let resume = load_or_default(resume_path.as_deref(), "Место для продолжения", Resume::load);
@@ -397,12 +391,9 @@ impl App {
             info_tags: None,
             edit: None,
             sync_state,
-            sync_state_path,
             sync_timer: Timer::default(),
             sync_shared: None,
-            sync_local_stamps: Vec::new(),
-            sync_remote_stamps: Vec::new(),
-            sync_pending: false,
+            sync_times: Vec::new(),
             sync_last: None,
             import: None,
             access_timer: Timer::default(),

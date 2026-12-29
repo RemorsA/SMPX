@@ -90,12 +90,14 @@ export component AppWindow inherits Window {
     in property <string> menu-album;
     in property <bool> menu-favorite;
     in property <bool> menu-in-playlist;
-    // Подтверждение удаления.
+    // Подтверждение (удаление, очистка истории, импорт, перезапись чужой копии).
     in-out property <bool> confirm-open;
     in property <string> confirm-title;
     in property <string> confirm-message;
     // Надпись красной кнопки: «В корзину» у треков, «Очистить» у истории поиска.
     in property <string> confirm-button: @tr("В корзину");
+    // Надпись второй кнопки: «Отмена», у чужой копии в папке автобэкапа - «Другая папка».
+    in property <string> confirm-cancel: @tr("Отмена");
     // Окно «Добавить в плейлист».
     in-out property <bool> picker-open;
     in property <string> picker-subtitle;
@@ -287,9 +289,10 @@ export component AppWindow inherits Window {
     // Delete на строке списка: подтверждение удаления этого трека.
     callback delete-track(int);
     callback track-action(TrackAction);
-    // «Удалить» в окне подтверждения.
     // Красная кнопка в окне подтверждения: что подтверждено, знает Rust.
     callback confirm-accepted();
+    // Вторая кнопка в окне подтверждения (окно уже закрыто).
+    callback confirm-declined();
     // Окно «Добавить в плейлист»: плейлист по номеру; создать новый (и на вкладке «Плейлисты»).
     callback pick-playlist(int);
     callback create-playlist(string);
@@ -1589,6 +1592,7 @@ export component AppWindow inherits Window {
         title: root.confirm-title;
         message: root.confirm-message;
         confirm-text: root.confirm-button;
+        cancel-text: root.confirm-cancel;
 
         // Под подтверждением бывает окно поиска или настройки: фокус возвращают они сами (`covered`).
         close => {
@@ -1599,6 +1603,9 @@ export component AppWindow inherits Window {
         }
         confirm => {
             root.confirm-accepted();
+        }
+        declined => {
+            root.confirm-declined();
         }
     }
 
