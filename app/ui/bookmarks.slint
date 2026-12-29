@@ -1,0 +1,644 @@
+import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
+import { BarChapter, CloseButton, Dialog, DialogCard, DialogOverlay, DialogTitle, Icons, TextButton } from "widgets.slint";
+import { DialogHeader } from "dialogs.slint";
+import { Theme } from "theme.slint";
+
+// Закладки играющего трека: название текущей под полосой перемотки и редактор.
+// Файл закладок - `.txt` рядом с треком; читает и пишет Rust.
+
+// Строка редактора: время как в файле («0:04:33») и название.
+export struct BookmarkRow {
+    time: string,
+    title: string,
+    // Время не разобрано: поле в красной рамке, сохранить нельзя.
+    bad-time: bool,
+}
+
+// Редактор закладок. Состояние правки - в Rust, здесь только показ и колбэки.
+export global BookmarkEdit {
+    in property <bool> open;
+    // Чьи закладки: «Название · исполнитель», и путь файла.
+    in property <string> track;
+    in property <string> file;
+    // Предупреждение о файле: строки не по формату или чужой текст вместо закладок.
+    in property <string> warning;
+    in property <bool> writable: true;
+    in property <[BookmarkRow]> rows;
+    // Строка закладки, на которой сейчас играет трек; -1 - ни на какой.
+    in property <int> current-row: -1;
+    // Есть несохранённые правки: Esc и щелчок мимо окна его не закрывают.
+    in property <bool> dirty;
+    in property <bool> can-save;
+    // Играет этот же трек: можно добавить закладку на текущем месте и перейти к закладке.
+    in property <bool> same-track;
+    // Сколько играет трек: «0:14:16», для кнопки «Добавить».
+    in property <string> now;
+    in property <string> error;
+
+    callback open-editor();
+    // Закрыть без сохранения.
+    callback close();
+    callback add();
+    callback jump(int);
+    callback time-edited(int, string);
+    callback title-edited(int, string);
+    callback remove(int);
+    callback save();
+}
+
+// Строка окна «Закладки»: время начала и название, текущая - в цвет акцента. `cursor` -
+// строка под клавишами ↑/↓: обведена рамкой.
+component ChapterMenuRow inherits Rectangle {
+    in property <string> time;
+    in property <string> title;
+    in property <bool> current;
+    in property <bool> cursor;
+    in property <color> accent;
+    callback clicked();
+
+    height: 40px;
+    border-radius: 8px;
+    background: area.pressed ? Theme.ink(#34343c) : area.has-hover ? Theme.ink(#2e2e36) : root.current ? root.accent.transparentize(0.84) : transparent;
+    border-width: root.cursor ? 1px : 0px;
+    border-color: Theme.ink(#55555e);
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        Text {
+            width: 58px * Theme.font-scale;
+            text: root.time;
+            font-size: 13px * Theme.font-scale;
+            color: root.current ? root.accent.mix(Theme.ink(#ffffff), 0.6) : Theme.ink(#8a8a94);
+            vertical-alignment: center;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            // Пустое название - кусок до первой закладки.
+            text: root.title != "" ? root.title : @tr("Начало трека");
+            font-size: 14px * Theme.font-scale;
+            font-weight: root.current ? 600 : 400;
+            color: root.current ? Theme.ink(#f4f4f8) : root.title != "" ? Theme.ink(#e6e6ea) : Theme.ink(#8a8a94);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Под полосой перемотки: на какой закладке сейчас трек. Щелчок открывает окно «Закладки».
+export component ChapterLabel inherits Rectangle {
+    in property <string> title;
+    // «3 / 12»; пусто - трек ещё до первой закладки.
+    in property <string> counter;
+    // Узкое окно: плашка выше, отступы и промежутки между значком, названием и счётчиком шире.
+    in property <bool> roomy;
+    callback open();
+
+    height: root.roomy ? 28px : 24px;
+    min-width: 80px;
+    preferred-width: row.preferred-width;
+    border-radius: self.height / 2;
+    background: area.pressed ? Theme.ink(#2e2e36) : area.has-hover ? Theme.ink(#28282f) : Theme.ink(#222228);
+
+    row := HorizontalLayout {
+        padding-left: root.roomy ? 13px : 10px;
+        padding-right: root.roomy ? 15px : 12px;
+        spacing: root.roomy ? 10px : 6px;
+
+        VerticalLayout {
+            alignment: center;
+
+            Path {
+                width: 13px;
+                height: 13px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: Icons.bookmark;
+                fill: transparent;
+                stroke: area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#a8a8b2);
+                stroke-width: 2px;
+                stroke-line-join: round;
+            }
+        }
+
+        // Плашка шире текста (во всю ширину) - лишнее место у названия, счётчик у правого края.
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: root.title;
+            font-size: 12px * Theme.font-scale;
+            color: area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#d0d0d8);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.counter != "": Text {
+            text: root.counter;
+            font-size: 12px * Theme.font-scale;
+            color: Theme.ink(#7a7a84);
+            vertical-alignment: center;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.open();
+        }
+    }
+
+    Tooltip {
+        text: @markdown("\{@tr("Закладки трека")}");
+    }
+}
+
+// Окно «Закладки» поверх: все закладки играющего трека, текущая подсвечена, список открыт на
+// ней. Щелчок или Enter - переход, окно закрывается. «Изменить» - редактор закладок.
+export component ChaptersPanel inherits DialogOverlay {
+    // «Название · исполнитель».
+    in property <string> track;
+    in property <[BarChapter]> chapters;
+    in property <int> current: -1;
+    in property <color> accent: #ffffff;
+    callback jump(int);
+    callback edit();
+
+    property <length> row-height: 40px;
+    property <length> list-height: min(root.chapters.length * root.row-height,
+        max(3 * root.row-height, root.height - 2 * Dialog.edge-margin - 150px));
+    // Строка под клавишами ↑/↓, рамка видна после первого нажатия.
+    property <int> cursor: max(0, root.current);
+    property <bool> keyed;
+
+    // Прокрутить список так, чтобы строка была видна целиком.
+    function reveal(index: int) {
+        if index * root.row-height + list.content-y < 0 {
+            list.content-y = -index * root.row-height;
+        } else if (index + 1) * root.row-height + list.content-y > root.list-height {
+            list.content-y = root.list-height - (index + 1) * root.row-height;
+        }
+    }
+
+    function move-cursor(to: int) {
+        root.keyed = true;
+        root.cursor = clamp(to, 0, root.chapters.length - 1);
+        root.reveal(root.cursor);
+    }
+
+    key(event) => {
+        if root.chapters.length == 0 {
+            return false;
+        }
+        if event.text == Key.UpArrow {
+            root.move-cursor(root.cursor - 1);
+            return true;
+        }
+        if event.text == Key.DownArrow {
+            root.move-cursor(root.cursor + 1);
+            return true;
+        }
+        if event.text == Key.PageUp {
+            root.move-cursor(root.cursor - floor(root.list-height / root.row-height));
+            return true;
+        }
+        if event.text == Key.PageDown {
+            root.move-cursor(root.cursor + floor(root.list-height / root.row-height));
+            return true;
+        }
+        if event.text == Key.Home {
+            root.move-cursor(0);
+            return true;
+        }
+        if event.text == Key.End {
+            root.move-cursor(root.chapters.length - 1);
+            return true;
+        }
+        if event.text == Key.Return || event.text == " " {
+            root.jump(root.cursor);
+            return true;
+        }
+        return false;
+    }
+
+    DialogCard {
+        width: min(Dialog.card-width, root.width - 2 * Dialog.side-margin);
+
+        VerticalLayout {
+            DialogHeader {
+                padding: Dialog.padding;
+                padding-top: Dialog.padding-top;
+                padding-bottom: 10px;
+                title: @tr("Закладки");
+                subtitle: root.track;
+                close => {
+                    root.close();
+                }
+            }
+
+            list := ListView {
+                height: root.list-height;
+
+                // Открывается на текущей закладке: она по середине списка.
+                init => {
+                    self.content-y = -clamp(root.current * root.row-height - (root.list-height - root.row-height) / 2,
+                        0px, max(0px, root.chapters.length * root.row-height - root.list-height));
+                }
+
+                for chapter[index] in root.chapters: Rectangle {
+                    height: root.row-height;
+
+                    ChapterMenuRow {
+                        x: Dialog.list-inset;
+                        width: parent.width - 2 * (Dialog.list-inset);
+                        time: chapter.time;
+                        title: chapter.title;
+                        current: index == root.current;
+                        cursor: root.keyed && index == root.cursor;
+                        accent: root.accent;
+                        clicked => {
+                            root.jump(index);
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                padding: Dialog.padding;
+                padding-top: 12px;
+                padding-bottom: 16px;
+                alignment: end;
+
+                TextButton {
+                    text: @tr("Изменить");
+                    clicked => {
+                        root.edit();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Кнопка-значок «перейти к закладке»: треугольник «играть», рисуется линией.
+component JumpButton inherits Rectangle {
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    background: !root.enabled ? transparent : area.pressed ? Theme.ink(#34343c) : area.has-hover ? Theme.ink(#2a2a32) : transparent;
+
+    Path {
+        width: 14px;
+        height: 14px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M8 5 V19 L19 12 Z";
+        fill: !root.enabled ? Theme.ink(#4a4a52) : area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#a8a8b2);
+    }
+
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Строка закладки: номер, время, название, «перейти» и удалить. Текущая - с полоской акцента.
+component BookmarkField inherits Rectangle {
+    in property <BookmarkRow> mark;
+    in property <int> number;
+    // Узкое окно: без номера строки, поле времени уже.
+    in property <bool> narrow;
+    in property <bool> current;
+    in property <bool> enabled;
+    in property <bool> can-jump;
+    in property <color> accent;
+    callback time-edited(string);
+    callback title-edited(string);
+    callback jump();
+    callback remove();
+
+    border-radius: 8px;
+    background: root.current ? root.accent.transparentize(88%) : transparent;
+
+    Rectangle {
+        x: 0;
+        width: 3px;
+        height: parent.height - 16px;
+        border-radius: 1.5px;
+        background: root.current ? root.accent : transparent;
+    }
+
+    HorizontalLayout {
+        padding: 4px;
+        padding-left: 10px;
+        spacing: 8px;
+
+        if !root.narrow: Text {
+            width: 24px;
+            text: root.number;
+            font-size: 12px * Theme.font-scale;
+            color: root.current ? Theme.ink(#f0f0f4) : Theme.ink(#7a7a84);
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        // Рамка вокруг поля времени: красная, если время не разобрано.
+        Rectangle {
+            width: root.narrow ? 84px : 96px;
+            border-radius: 6px;
+            border-width: root.mark.bad-time ? 1px : 0px;
+            border-color: Theme.ink(#e07070);
+
+            LineEdit {
+                width: parent.width;
+                font-size: 13px * Theme.font-scale;
+                enabled: root.enabled;
+                text: root.mark.time;
+                placeholder-text: "0:00:00";
+                edited(text) => {
+                    root.time-edited(text);
+                }
+            }
+        }
+
+        LineEdit {
+            horizontal-stretch: 1;
+            min-width: 60px;
+            font-size: 13px * Theme.font-scale;
+            enabled: root.enabled;
+            text: root.mark.title;
+            placeholder-text: @tr("Название");
+            edited(text) => {
+                root.title-edited(text);
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            JumpButton {
+                enabled: root.can-jump && !root.mark.bad-time;
+                clicked => {
+                    root.jump();
+                }
+
+                Tooltip {
+                    text: @markdown("\{@tr("Перейти к закладке")}");
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            CloseButton {
+                size: 26px;
+                enabled: root.enabled;
+                clicked => {
+                    root.remove();
+                }
+            }
+        }
+    }
+}
+
+// Редактор закладок поверх шапки и списка; футер с полосой перемотки и кнопками остаётся
+// под рукой: трек можно слушать, мотать и ставить закладку на нужном месте.
+// Закрывается крестиком, «Закрыть» или «Отмена» (правки пропадают), а Esc и щелчком мимо - только
+// без несохранённых правок.
+export component BookmarksPanel inherits Rectangle {
+    in property <color> accent: #ffffff;
+    in property <bool> accent-dark-text;
+    callback close();
+
+    // Всё, что листается: строки о треке и файле и список закладок.
+    property <length> body-height: max(body.preferred-height, body.min-height);
+    property <bool> narrow: root.width < 520px;
+
+    background: Dialog.backdrop;
+
+    init => {
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if Theme.close-key(event) && !BookmarkEdit.dirty {
+                root.close();
+                return accept;
+            }
+            return reject;
+        }
+
+        // Щелчок по затемнению мимо окна.
+        TouchArea {
+            // Колесо над затемнением не листает то, что под окном.
+            scroll-event(event) => {
+                return accept;
+            }
+            clicked => {
+                if !BookmarkEdit.dirty {
+                    root.close();
+                }
+            }
+        }
+
+        card := DialogCard {
+            width: min(Dialog.card-width, root.width - 2 * Dialog.side-margin);
+            // По содержимому, но не выше окна: дальше листается всё между заголовком и кнопками.
+            // Строки с переносом (путь файла, «Закладок нет», «Сейчас играет другой трек»)
+            // попадают только в min-height, поэтому берётся большее из двух; 1 px - разделитель.
+            height: min(title.preferred-height + max(root.body-height, scroll.min-height)
+                + 1px + max(foot.preferred-height, foot.min-height), root.height - 2 * Dialog.edge-margin);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+
+            VerticalLayout {
+                title := HorizontalLayout {
+                    padding: Dialog.padding;
+                    padding-top: Dialog.padding-top;
+                    padding-bottom: 4px;
+
+                    DialogTitle {
+                        text: @tr("Закладки");
+                    }
+
+                    CloseButton {
+                        clicked => {
+                            root.close();
+                        }
+                    }
+                }
+
+                // Во всю ширину карточки: полоса прокрутки - у её края.
+                scroll := ScrollView {
+                    vertical-stretch: 1;
+                    min-height: 60px;
+                    content-width: self.visible-width;
+                    content-height: root.body-height;
+
+                    body := VerticalLayout {
+                        width: scroll.visible-width;
+
+                        VerticalLayout {
+                            padding-left: Dialog.padding;
+                            padding-right: Dialog.padding;
+                            padding-bottom: 12px;
+                            spacing: 4px;
+
+                            Text {
+                                text: BookmarkEdit.track;
+                                font-size: 14px * Theme.font-scale;
+                                color: Theme.ink(#c4c4cc);
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: BookmarkEdit.file;
+                                font-size: 12px * Theme.font-scale;
+                                color: Theme.ink(#7a7a84);
+                                wrap: char-wrap;
+                            }
+
+                            if BookmarkEdit.warning != "": Text {
+                                text: BookmarkEdit.warning;
+                                font-size: 12px * Theme.font-scale;
+                                color: Theme.ink(#e0b070);
+                                wrap: word-wrap;
+                            }
+
+                            if !BookmarkEdit.same-track: Text {
+                                text: @tr("Сейчас играет другой трек: добавлять закладки и переходить к ним можно, пока играет этот.");
+                                font-size: 12px * Theme.font-scale;
+                                color: Theme.ink(#7a7a84);
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.ink(#2e2e36);
+                        }
+
+                        // Справа шире: там полоса прокрутки.
+                        VerticalLayout {
+                            padding: 12px;
+                            padding-left: 14px;
+                            padding-right: 20px;
+                            spacing: 2px;
+
+                            if BookmarkEdit.rows.length == 0: Text {
+                                text: BookmarkEdit.writable
+                                    ? @tr("Закладок нет. Включите трек на нужном месте и нажмите «Добавить» внизу.")
+                                    : @tr("Закладок нет.");
+                                font-size: 13px * Theme.font-scale;
+                                color: Theme.ink(#7a7a84);
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+
+                            for row[index] in BookmarkEdit.rows: BookmarkField {
+                                mark: row;
+                                number: index + 1;
+                                narrow: root.narrow;
+                                current: index == BookmarkEdit.current-row;
+                                enabled: BookmarkEdit.writable;
+                                can-jump: BookmarkEdit.same-track;
+                                accent: root.accent;
+                                time-edited(text) => {
+                                    BookmarkEdit.time-edited(index, text);
+                                }
+                                title-edited(text) => {
+                                    BookmarkEdit.title-edited(index, text);
+                                }
+                                jump => {
+                                    BookmarkEdit.jump(index);
+                                }
+                                remove => {
+                                    BookmarkEdit.remove(index);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.ink(#2e2e36);
+                }
+
+                foot := VerticalLayout {
+                    padding: 16px;
+                    padding-left: Dialog.padding;
+                    padding-right: Dialog.padding;
+                    spacing: 10px;
+
+                    if BookmarkEdit.error != "": Text {
+                        text: BookmarkEdit.error;
+                        font-size: 12px * Theme.font-scale;
+                        color: Theme.ink(#e07070);
+                        wrap: word-wrap;
+                    }
+
+                    // В узком окне «Добавить» - отдельной строкой над «Отмена» и «Сохранить».
+                    if root.narrow: TextButton {
+                        text: @tr("Добавить на {}", BookmarkEdit.now);
+                        enabled: BookmarkEdit.same-track && BookmarkEdit.writable;
+                        clicked => {
+                            BookmarkEdit.add();
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        if !root.narrow: TextButton {
+                            text: @tr("Добавить на {}", BookmarkEdit.now);
+                            enabled: BookmarkEdit.same-track && BookmarkEdit.writable;
+                            clicked => {
+                                BookmarkEdit.add();
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+
+                        TextButton {
+                            text: BookmarkEdit.dirty ? @tr("Отмена") : @tr("Закрыть");
+                            clicked => {
+                                root.close();
+                            }
+                        }
+
+                        TextButton {
+                            text: @tr("Сохранить");
+                            primary: true;
+                            accent: root.accent;
+                            dark-text: root.accent-dark-text;
+                            enabled: BookmarkEdit.can-save;
+                            clicked => {
+                                BookmarkEdit.save();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,553 @@
+import { BarChapter, CoverArt, IconButton, Icons, LinkLine, LinkPart, PlayButton, RepeatButton, RepeatMode, SeekBar, SeekButton, ShuffleButton, Visualizer, VolumeButton, VolumeSlider } from "widgets.slint";
+import { MoreButton } from "track-list.slint";
+import { LineIcon, LineIcons } from "top-bar.slint";
+import { ChapterLabel } from "bookmarks.slint";
+import { Motion, Theme } from "theme.slint";
+
+// Плоская круглая кнопка со значком линией: ряд действий под названием и «свернуть».
+component ActionButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    in property <bool> enabled: true;
+    // Цвет значка без наведения: у закладок, когда они есть, - акцент.
+    in property <color> icon-color: Theme.ink(#c4c4cc);
+    callback clicked();
+
+    width: Theme.button;
+    height: Theme.button;
+    border-radius: self.width / 2;
+    background: !root.enabled ? transparent : area.pressed ? Theme.ink(#ffffff24) : area.has-hover ? Theme.ink(#ffffff14) : transparent;
+
+    LineIcon {
+        width: 22px;
+        height: 22px;
+        icon: root.icon;
+        color: !root.enabled ? Theme.ink(#ffffff38) : area.has-hover ? Theme.ink(#f4f4f8) : root.icon-color;
+    }
+
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Tooltip {
+        text: @markdown("\{root.tip}");
+    }
+}
+
+// Экран «Сейчас играет» во всё окно, когда окно узкое: большая обложка, название,
+// исполнитель и альбом; над полосой перемотки строка действий - «Закладки» (редактор),
+// «⋯» (меню трека, там же «О треке»), справа «Перемешать» и повтор; полоса со временем по краям, под ней главные
+// кнопки (назад, -10 с, играть, +10 с, вперёд) и громкость. Всё влезает в окно от 340 px. Фон - от акцента обложки сверху к тёмному,
+// внизу едва заметный эквалайзер. Сворачивается галочкой сверху или Esc.
+export component NowPlaying inherits Rectangle {
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> album;
+    // Исполнитель по кускам: имена - ссылки в поиск, альбом - тоже ссылка.
+    in property <[LinkPart]> artist-parts;
+    // Сколько прошло и сколько всего: «14:16» и «1:03:53».
+    // Слева - прошло или «-осталось», справа - длительность; щелчок по любому переключает.
+    in property <string> elapsed;
+    in property <string> total;
+    callback time-clicked();
+    in property <string> error;
+    in property <bool> can-play;
+    in property <bool> has-track;
+    in property <bool> playing;
+    // Обложка - вращающаяся пластинка (настройка «Вращать обложку»).
+    in property <bool> spin-cover;
+    in property <bool> muted;
+    in-out property <float> volume;
+    in property <float> progress;
+    in property <float> duration;
+    in property <[BarChapter]> chapters;
+    in property <bool> has-chapters;
+    in property <string> chapter-title;
+    in property <string> chapter-counter;
+    in property <int> chapter-index: -1;
+    in property <[float]> spectrum;
+    in property <color> accent: #ffffff;
+    in property <bool> accent-dark-text;
+    // Цвет фона в светлой теме (`Theme.tint` обложки).
+    in property <color> tint: transparent;
+    in property <RepeatMode> repeat-mode;
+    in property <bool> shuffle;
+    // Нижняя граница свайпа вниз (от верха экрана): чуть выше полосы перемотки. Ниже - полоса,
+    // кнопки и громкость, их касания свайп не перехватывает.
+    // Через `y` раскладок, не `absolute-position`: тот читает размеры предков, а высота свайпа
+    // зависит от этой границы - петля.
+    out property <length> swipe-bottom: keys.y + column.y + seek-bar.y - 6px;
+    // Экран открыт (а не доезжает вниз после закрытия). Открыли снова, пока доезжал, - фокус
+    // клавиш опять у экрана.
+    in property <bool> active: true;
+
+    callback close();
+    callback cycle-repeat();
+    callback toggle-shuffle();
+    callback open-menu();
+    callback open-bookmarks();
+    callback artist-link(string);
+    callback album-link(string);
+    callback toggle-play();
+    callback previous();
+    callback next();
+    callback seek-back();
+    callback seek-forward();
+    callback seek-to(float);
+    pure callback snap(float, float) -> float;
+    callback open-chapters();
+    // Клавиши, кроме Esc: те же, что в главном окне. true - обработана.
+    callback key(KeyEvent) -> bool;
+    callback toggle-mute();
+    callback volume-changed(float);
+
+    background: !Theme.dark ? Theme.ink(#16161a)
+        : @linear-gradient(180deg, root.accent.mix(Theme.ink(#16161a), 0.34) 0%, Theme.ink(#16161a) 72%);
+
+    init => {
+        keys.focus();
+    }
+
+    // Сменился трек - обложка и название проявляются заново: `swaps` растёт с каждой сменой,
+    // `swaps-shown` догоняет его анимацией, `swap-in` - от 0 до 1.
+    property <int> swaps;
+    property <float> swaps-shown: root.swaps;
+    animate swaps-shown {
+        duration: Motion.swap;
+        easing: ease-out;
+    }
+    property <float> swap-in: 1 - clamp(root.swaps - root.swaps-shown, 0, 1);
+
+    changed title => {
+        root.swaps += 1;
+    }
+    changed artist => {
+        root.swaps += 1;
+    }
+
+    changed active => {
+        if root.active {
+            keys.focus();
+        }
+    }
+
+    // В светлой теме цвет обложки - отдельным слоем: `tint` бывает прозрачным, а фон экрана
+    // должен оставаться непрозрачным.
+    if !Theme.dark: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(180deg, root.tint.transparentize(0.62) 0%, root.tint.transparentize(1) 72%);
+    }
+
+    // Под всем: щелчки и прокрутка не уходят в список под экраном.
+    TouchArea {
+        scroll-event(event) => {
+            return accept;
+        }
+    }
+
+    // Эквалайзер фоном у нижнего края, как у карточки играющего трека, но тише.
+    Visualizer {
+        x: 0;
+        y: parent.height - self.height;
+        width: parent.width;
+        height: parent.height * 0.3;
+        opacity: 0.16;
+        min-bar: 0px;
+        gap: 6px;
+        bar-fill: @linear-gradient(0deg, root.accent 0%, root.accent.transparentize(1) 100%);
+        levels: root.spectrum;
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if Theme.close-key(event) {
+                root.close();
+                return accept;
+            }
+            if root.key(event) {
+                return accept;
+            }
+            return reject;
+        }
+
+        // По краям 12 px: полоса перемотки идёт почти от края до края, остальное -
+        // ещё на 12 px внутрь.
+        column := VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 8px;
+            padding-bottom: 16px;
+
+            // Сверху: свернуть обратно к списку.
+            HorizontalLayout {
+                height: 48px;
+                padding-left: 12px;
+                padding-right: 12px;
+
+                VerticalLayout {
+                    alignment: center;
+
+                    ActionButton {
+                        icon: LineIcons.collapse;
+                        tip: @tr("Свернуть (Esc)");
+                        clicked => {
+                            root.close();
+                        }
+                    }
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("Сейчас играет");
+                    font-size: 13px * Theme.font-scale;
+                    color: Theme.ink(#c8c8d0);
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                // Противовес «свернуть» слева: название ровно по центру.
+                Rectangle {
+                    width: Theme.button;
+                }
+            }
+
+            // Обложка - квадрат на всё свободное место, но не больше 440 px.
+            // Совсем низкое окно - обложки нет, остаются название и кнопки.
+            cover-box := Rectangle {
+                vertical-stretch: 1;
+                min-height: 0;
+
+                property <length> side: min(min(self.width - 24px, self.height - 16px), 440px);
+
+                // Новый трек: обложка проявляется и чуть подрастает до своего размера.
+                if cover-box.side >= 96px: Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: cover-box.side * (0.94 + 0.06 * root.swap-in);
+                    height: self.width;
+                    opacity: root.swap-in;
+                    // Тень - по форме обложки: у пластинки круглая.
+                    border-radius: root.spin-cover ? self.width / 2 : 14px;
+                    background: Theme.ink(#24242b);
+                    drop-shadow-offset-y: 10px;
+                    drop-shadow-blur: 32px;
+                    drop-shadow-color: Theme.ink(#00000070);
+
+                    animate border-radius { duration: Motion.morph; easing: ease-in-out; }
+
+                    CoverArt {
+                        cover: root.cover;
+                        has-cover: root.has-cover;
+                        spin: root.spin-cover;
+                        playing: root.playing;
+                        radius: 14px;
+                        hole-color: Theme.ink(#16161a);
+                    }
+                }
+            }
+
+            // Название, исполнитель, альбом.
+            VerticalLayout {
+                padding-top: 18px;
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 4px;
+
+                Text {
+                    opacity: root.swap-in;
+                    text: root.has-track ? root.title : @tr("Ничего не играет");
+                    font-size: 20px * Theme.font-scale;
+                    font-weight: 700;
+                    color: Theme.ink(#f2f2f6);
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+
+                if root.has-track && root.artist-parts.length > 0: LinkLine {
+                    opacity: root.swap-in;
+                    parts: root.artist-parts;
+                    font-size: 15px * Theme.font-scale;
+                    text-color: Theme.ink(#b8b8c2);
+                    alignment: center;
+                    clicked(name) => {
+                        root.artist-link(name);
+                    }
+                }
+
+                if !root.has-track || root.artist-parts.length == 0: Text {
+                    opacity: root.swap-in;
+                    text: root.has-track ? root.artist : @tr("Выбери трек в списке");
+                    font-size: 15px * Theme.font-scale;
+                    color: Theme.ink(#b8b8c2);
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+
+                if root.has-track && root.album != "": LinkLine {
+                    opacity: root.swap-in;
+                    parts: [{ text: root.album, link: true, gap: false }];
+                    font-size: 13px * Theme.font-scale;
+                    text-color: Theme.ink(#8a8a94);
+                    alignment: center;
+                    clicked(album) => {
+                        root.album-link(album);
+                    }
+                }
+
+                if root.error != "": Text {
+                    text: root.error;
+                    font-size: 12px * Theme.font-scale;
+                    color: Theme.ink(#ff7b7b);
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            // Действия с треком: слева «Закладки» и меню трека («О треке» - в нём); справа
+            // перемешать и повтор.
+            HorizontalLayout {
+                padding-top: 10px;
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 4px;
+
+                ActionButton {
+                    icon: Icons.bookmark;
+                    tip: root.has-chapters ? @tr("Закладки трека") : @tr("Закладки трека: пока нет");
+                    enabled: root.has-track;
+                    icon-color: root.has-chapters ? root.accent : Theme.ink(#c4c4cc);
+                    clicked => {
+                        root.open-bookmarks();
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+
+                    MoreButton {
+                        size: Theme.button;
+                        radius: Theme.button / 2;
+                        enabled: root.has-track;
+                        clicked => {
+                            root.open-menu();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+
+                    ShuffleButton {
+                        on: root.shuffle;
+                        accent: root.accent;
+                        clicked => {
+                            root.toggle-shuffle();
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+
+                    RepeatButton {
+                        mode: root.repeat-mode;
+                        accent: root.accent;
+                        clicked => {
+                            root.cycle-repeat();
+                        }
+                    }
+                }
+            }
+
+            // Полоса перемотки почти от края до края, под ней по краям - сколько прошло
+            // и сколько всего.
+            seek-bar := SeekBar {
+                progress: root.progress;
+                duration: root.duration;
+                enabled: root.has-track && root.duration > 0;
+                accent: root.accent;
+                dark-text: root.accent-dark-text;
+                chapters: root.chapters;
+                seek(fraction) => {
+                    root.seek-to(fraction);
+                }
+                snap(at, reach) => {
+                    return root.snap(at, reach);
+                }
+            }
+
+            // Промежутки сверху вниз - по 16 px, как в узком футере (попросил пользователь
+            // 28.12.2026): полоса - время - плашка закладки - кнопки. Шрифт Android ставит цифры
+            // выше шрифта Linux (замер по снимку телефона), отсюда разные поля.
+            HorizontalLayout {
+                padding-top: Theme.android ? 4px : 3px;
+
+                Rectangle {
+                    width: elapsed-text.preferred-width;
+
+                    elapsed-text := Text {
+                        text: root.elapsed;
+                        font-size: 12px * Theme.font-scale;
+                        color: elapsed-area.has-hover ? Theme.ink(#e6e6ea) : Theme.ink(#b8b8c2);
+                    }
+
+                    elapsed-area := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.time-clicked();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                Rectangle {
+                    width: total-text.preferred-width;
+
+                    total-text := Text {
+                        text: root.total;
+                        font-size: 12px * Theme.font-scale;
+                        color: total-area.has-hover ? Theme.ink(#e6e6ea) : Theme.ink(#b8b8c2);
+                    }
+
+                    total-area := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.time-clicked();
+                        }
+                    }
+                }
+            }
+
+            // Текущая закладка; щелчок - список закладок для перехода.
+            if root.has-chapters: HorizontalLayout {
+                alignment: center;
+                padding-top: Theme.android ? 11px : 12px;
+
+                ChapterLabel {
+                    roomy: true;
+                    title: root.chapter-title;
+                    counter: root.chapter-counter;
+                    open => {
+                        root.open-chapters();
+                    }
+                }
+            }
+
+            // Главные кнопки по центру; перемешать и повтор - над полосой.
+            HorizontalLayout {
+                padding-top: root.has-chapters ? 16px : 12px;
+                alignment: center;
+                spacing: 12px;
+
+                VerticalLayout {
+                    alignment: center;
+
+                    IconButton {
+                        size: 44px;
+                        icon-size: 28px;
+                        icon: Icons.previous;
+                        enabled: root.can-play;
+                        clicked => {
+                            root.previous();
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+
+                    SeekButton {
+                        forward: false;
+                        enabled: root.has-track;
+                        clicked => {
+                            root.seek-back();
+                        }
+                    }
+                }
+
+                PlayButton {
+                    size: 68px;
+                    accent: root.accent;
+                    dark-icon: root.accent-dark-text;
+                    playing: root.playing;
+                    enabled: root.can-play;
+                    clicked => {
+                        root.toggle-play();
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+
+                    SeekButton {
+                        forward: true;
+                        enabled: root.has-track;
+                        clicked => {
+                            root.seek-forward();
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+
+                    IconButton {
+                        size: 44px;
+                        icon-size: 28px;
+                        icon: Icons.next;
+                        enabled: root.can-play;
+                        clicked => {
+                            root.next();
+                        }
+                    }
+                }
+
+            }
+
+            // Громкость по центру под кнопками: значок и ползунок вместе.
+            HorizontalLayout {
+                padding-top: 10px;
+                alignment: center;
+                spacing: 8px;
+
+                VerticalLayout {
+                    alignment: center;
+
+                    VolumeButton {
+                        silent: root.muted || root.volume <= 0;
+                        clicked => {
+                            root.toggle-mute();
+                        }
+                    }
+                }
+
+                VolumeSlider {
+                    min-width: 100px;
+                    preferred-width: 280px;
+                    accent: root.accent;
+                    dark-text: root.accent-dark-text;
+                    value <=> root.volume;
+                    changed(value) => {
+                        root.volume-changed(value);
+                    }
+                }
+            }
+        }
+    }
+}

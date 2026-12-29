@@ -1,0 +1,1475 @@
+import { Palette } from "std-widgets.slint";
+import { AudioOutput, SettingsPanel, SoundSystem, SoundSystems } from "settings.slint";
+import { BarChapter, LinkPart, RepeatMode, SeekBar, TextButton, Toast } from "widgets.slint";
+import { BackButton, SearchButton, SelectionBar, SettingsButton, SortBy, SortButton, SortChoice, SortLabels } from "top-bar.slint";
+import { CatalogKind, CatalogRow, HistoryEntry, SearchPanel, SearchTabKind, SearchTabSetting, TabTrack } from "search.slint";
+import { ConfirmPanel, PlaylistPickerPanel, PlaylistRow, SortPanel, TrackAction, TrackMenuPanel } from "dialogs.slint";
+import { BookmarkEdit, BookmarkRow, BookmarksPanel, ChapterLabel, ChaptersPanel } from "bookmarks.slint";
+import { NowPlaying } from "now-playing.slint";
+import { FooterTime, PlayerBar } from "player-bar.slint";
+import { TrackList, TrackRow } from "track-list.slint";
+import { EditRow, InfoEdit, TagRow, TrackInfo, TrackInfoPanel } from "track-info.slint";
+import { Haptics, Motion, Theme, ThemeChoice } from "theme.slint";
+
+export { AudioOutput, SoundSystem, SoundSystems, BarChapter, BookmarkEdit, BookmarkRow, CatalogKind, CatalogRow, EditRow, Haptics, HistoryEntry, InfoEdit, LinkPart, Motion, PlaylistRow, RepeatMode, SearchTabKind, SearchTabSetting, SortBy, SortChoice, SortLabels, TabTrack, TagRow, Theme, ThemeChoice, TrackAction, TrackInfo, TrackRow }
+
+export component AppWindow inherits Window {
+    title: "SMPX";
+    preferred-width: 1100px;
+    preferred-height: 700px;
+    min-width: 340px;
+    min-height: 480px;
+    background: Theme.ink(#121216);
+    default-font-size: 12px * Theme.font-scale;
+    forward-focus: keys;
+
+    // Поиск. Окно поиска открыто; текст в его поле; открытая вкладка, порядок вкладок после
+    // «Истории» и раздел каталога. Списки вкладок, уже суженные текстом, даёт Rust.
+    in-out property <bool> search-open;
+    in-out property <string> search-input;
+    in-out property <SearchTabKind> search-tab;
+    // Вкладки окна поиска после «Истории»: видимые (окно поиска) и все с отметкой (настройки).
+    in property <[SearchTabKind]> search-tabs;
+    in property <[SearchTabSetting]> search-tab-settings;
+    callback search-tab-shown(int, bool);
+    // Автобэкап - синхронизация через папку с музыкой (раздел настроек).
+    in-out property <bool> sync-enabled;
+    in property <string> sync-note;
+    in property <string> sync-status;
+    callback sync-toggled(bool);
+    in-out property <CatalogKind> catalog-kind: CatalogKind.artist;
+    in property <[HistoryEntry]> search-history;
+    in property <bool> search-has-history;
+    in property <[CatalogRow]> catalog;
+    // Треки вкладки подборки и плейлисты (вкладка «Плейлисты» и окно выбора плейлиста).
+    in property <[TabTrack]> tab-tracks;
+    in property <[PlaylistRow]> playlists;
+    // Новый плейлист: поле открыто, название, ошибка.
+    in-out property <bool> new-playlist-open;
+    in-out property <string> new-playlist-name;
+    in property <string> new-playlist-error;
+    // Текст применённого запроса: с ним открывается поле поиска.
+    in property <string> search-prefill;
+    // Список отфильтрован поиском: перед полем кнопка «назад», в поле - запрос. `search-scope` -
+    // по какому полю искали каталогом или ссылкой («Исполнитель»), пусто - по тексту.
+    in property <bool> search-active;
+    in property <string> search-label;
+    in property <string> search-scope;
+    // Растёт при каждом новом отборе: список прокручивается к строке `list-scroll-row`
+    // (-1 - на `list-scroll-offset` от начала).
+    in property <int> list-generation;
+    in property <int> list-scroll-row: -1;
+    in property <length> list-scroll-offset;
+    // Докуда прокручен список сейчас: Rust запоминает это, уходя из всей библиотеки в отбор.
+    out property <length> list-scrolled: track-list.scrolled;
+    // Сортировка открытого списка (у каждого списка своя), окно «Сортировка», какой это список
+    // и есть ли у него собственный порядок (подборка, плейлист).
+    in-out property <SortChoice> tracks-sort: { by: SortBy.artist, descending: false };
+    in-out property <bool> sort-open;
+    in property <string> sort-subtitle;
+    in property <bool> sort-has-natural;
+    // Режим выбора: шапка - полоса выбора, у карточек кружки-галочки.
+    in property <bool> selecting;
+    in property <string> selection-label;
+    in property <int> selection-count;
+    in property <bool> all-selected;
+    // Меню трека - окно поверх.
+    in-out property <bool> menu-open;
+    in property <string> menu-title;
+    in property <string> menu-artist;
+    in property <[LinkPart]> menu-artist-parts;
+    in property <string> menu-album;
+    in property <bool> menu-favorite;
+    in property <bool> menu-in-playlist;
+    // Подтверждение удаления.
+    in-out property <bool> confirm-open;
+    in property <string> confirm-title;
+    in property <string> confirm-message;
+    // Надпись красной кнопки: «В корзину» у треков, «Очистить» у истории поиска.
+    in property <string> confirm-button: @tr("В корзину");
+    // Окно «Добавить в плейлист».
+    in-out property <bool> picker-open;
+    in property <string> picker-subtitle;
+    // Сообщение над футером на несколько секунд: растёт `notice-generation` - показать `notice`.
+    in property <string> notice;
+    in property <int> notice-generation;
+    property <bool> notice-shown;
+    // Узкое окно: футер - мини-плеер, а щелчок по треку открывает экран «Сейчас играет»
+    // (`now-open`). Окно стало шире - экран закрывается.
+    property <bool> compact: root.width <= 768px;
+    // Место окна без системных полос, выреза и экранной клавиатуры (Android), на Linux - всё
+    // окно. Корневые слои - главный, «Сейчас играет», окна поверх, сообщение - лежат в нём.
+    property <length> keyboard-top: root.virtual-keyboard-size.height > 0 ? root.virtual-keyboard-position.y : root.height;
+    property <length> safe-x: root.safe-area-insets.left;
+    property <length> safe-y: root.safe-area-insets.top;
+    property <length> safe-width: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
+    property <length> safe-height: min(root.height - root.safe-area-insets.bottom, root.keyboard-top) - root.safe-y;
+    // Карточки окна (шапка, список, футер): зазор между ними и по краям, вид.
+    property <length> gap: root.compact ? 8px : 10px;
+    property <color> card-color: Theme.ink(#1e1e24);
+    property <color> card-border: Theme.ink(#26262d);
+    property <length> card-radius: 14px;
+    in-out property <bool> now-open;
+    // Экран свернули ради редактора закладок: после редактора он откроется снова.
+    property <bool> now-after-editor;
+    property <bool> editor-open: BookmarkEdit.open;
+    // Библиотека и настройки. Заполняет Rust.
+    in property <bool> has-music-dir;
+    // Android: нет «Доступа ко всем файлам» - вместо списка просьба дать его (на Linux всегда false).
+    in property <bool> needs-file-access;
+    // Сколько треков или как идёт скан: показывается в настройках под полем папки.
+    in property <string> library-status;
+    in property <bool> scanning;
+    in property <bool> picking-folder;
+    in property <string> settings-error;
+    in-out property <string> music-dir-input;
+    in-out property <bool> watch-enabled;
+    in-out property <bool> settings-open;
+    in property <[TrackRow]> tracks;
+    in property <string> tracks-empty-text;
+    // Окно «О треке»: что показать и открыто ли.
+    in property <TrackInfo> info;
+    in-out property <bool> info-open;
+
+    // Играющий трек.
+    in property <int> current-index: -1;
+    in property <image> cover;
+    // Та же обложка крупнее, для экрана «Сейчас играет».
+    in property <image> cover-large;
+    in property <bool> has-cover;
+    in property <string> now-title;
+    in property <string> now-artist;
+    // Исполнитель играющего трека по кускам: имена - ссылки в поиск.
+    in property <[LinkPart]> now-artist-parts;
+    in property <string> now-album;
+    // Время у полосы: «прошло / всего» или «-осталось / всего»; щелчок переключает.
+    in property <string> now-time;
+    callback time-clicked();
+    // Образец самой длинной записи времени для этого трека: цифры - нули («0:00 / 0:00»).
+    in property <string> now-time-template;
+    // Порознь сколько прошло и сколько всего: по краям полосы на экране «Сейчас играет».
+    in property <string> now-elapsed;
+    in property <string> now-total;
+    in property <string> player-error;
+    in property <bool> has-track;
+    in property <bool> playing;
+    in property <bool> muted;
+    in property <[float]> spectrum;
+    // Полоса перемотки: сыгранная доля трека и длительность в секундах (0 - неизвестна).
+    in property <float> progress;
+    in property <float> duration;
+    // Закладки играющего трека: куски полосы перемотки и на какой из них трек сейчас.
+    in property <[BarChapter]> chapters;
+    in property <bool> has-chapters;
+    in property <string> chapter-title;
+    in property <string> chapter-counter;
+    // Номер куска в `chapters`, на котором трек; -1 - никакого.
+    in property <int> chapter-index: -1;
+    // Открыто окно «Закладки» (щелчок по плашке закладки под полосой перемотки).
+    in-out property <bool> chapters-open;
+    // Акцент по обложке играющего трека и тёмный ли на нём значок. Смена цвета - плавная.
+    in property <color> cover-accent: #ffffff;
+    // Без обложки акцент белый, значок на нём - тёмный.
+    in property <bool> cover-dark-text: true;
+    // В светлой теме акцент темнее, значок на нём всегда светлый.
+    property <color> accent: Theme.shade(root.cover-accent);
+    property <bool> accent-dark-text: Theme.dark && root.cover-dark-text;
+
+    // Тема: выбор в настройках и что вышло с учётом темы системы (ставит Rust).
+    in property <ThemeChoice> theme-choice;
+    // Язык: 0 - авто, 1 - русский, 2 - английский.
+    in-out property <int> language;
+    callback language-picked(int);
+    in property <bool> dark-theme: true;
+    callback theme-picked(ThemeChoice);
+    changed dark-theme => {
+        root.apply-theme();
+    }
+    init => {
+        root.apply-theme();
+    }
+    // Свои цвета берутся из Theme.ink, стандартные виджеты (поля, переключатель) - из палитры Slint.
+    function apply-theme() {
+        Theme.dark = root.dark-theme;
+        Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light;
+    }
+    animate accent {
+        duration: Motion.tint;
+        easing: ease-in-out;
+    }
+    in-out property <float> volume: 80;
+    in property <RepeatMode> repeat-mode;
+    // Перемешать: очередь идёт в случайном порядке (кнопка у управления и на экране «Сейчас играет»).
+    in property <bool> shuffle;
+    callback toggle-shuffle();
+    // «⋯» у играющего трека (футер, экран «Сейчас играет»): его меню.
+    callback open-current-menu();
+    // Пока true, раз в кадр вызывается tick(): эквалайзер, время, переход к следующему треку.
+    in property <bool> ticking;
+    // Шаг кадров: без эквалайзера реже - время и полоса столько не меняются.
+    in property <duration> frame-interval: 33ms;
+
+    callback pick-folder();
+    callback request-file-access();
+    callback folder-entered(string);
+    callback watch-toggled(bool);
+    // Настройки «Вращать обложку» и «Продолжить воспроизведение после закрытия окна».
+    in-out property <bool> spin-cover;
+    callback spin-cover-toggled(bool);
+    in-out property <bool> keep-playing;
+    callback keep-playing-toggled(bool);
+    // Раздел «Оптимизация»: эквалайзер и анимации (длительности - `Motion.on`, его ставит Rust).
+    in-out property <bool> equalizer: true;
+    callback equalizer-toggled(bool);
+    in-out property <bool> animations: true;
+    callback animations-toggled(bool);
+    // Раздел «Звук»: звуковая система, какие есть на машине, её устройства (перечитываются при
+    // каждом открытии настроек), выбранное (пусто - по умолчанию) и ошибка переключения.
+    in property <SoundSystem> audio-system;
+    in property <SoundSystems> audio-available: { pulse: true, alsa: true, jack: true };
+    in property <[AudioOutput]> audio-outputs;
+    in-out property <string> audio-output;
+    in property <string> audio-error;
+    callback audio-system-picked(SoundSystem);
+    callback audio-output-picked(string);
+    callback settings-opened();
+    changed settings-open => {
+        if self.settings-open {
+            root.settings-opened();
+        }
+    }
+    callback sync-library();
+    callback sort-changed(SortChoice);
+    callback play-track(int);
+    // Отметить строку в режиме выбора; `true` - Shift: от прошлой отмеченной до этой.
+    callback select-track(int, bool);
+    callback selection-cancel();
+    callback selection-all();
+    callback selection-to-playlist();
+    callback selection-delete();
+    // Меню трека по строке списка и выбранный в нём пункт.
+    callback open-menu(int);
+    // Delete на строке списка: подтверждение удаления этого трека.
+    callback delete-track(int);
+    callback track-action(TrackAction);
+    // «Удалить» в окне подтверждения.
+    // Красная кнопка в окне подтверждения: что подтверждено, знает Rust.
+    callback confirm-accepted();
+    // Окно «Добавить в плейлист»: плейлист по номеру; создать новый (и на вкладке «Плейлисты»).
+    callback pick-playlist(int);
+    callback create-playlist(string);
+    // Вкладка «Плейлисты»: открыть списком, удалить в корзину.
+    callback open-playlist(int);
+    callback delete-playlist(int);
+    callback search-tab-changed(SearchTabKind);
+    // Ctrl+Tab в окне поиска: соседняя вкладка (1 или -1), по кругу; вкладку ставит Rust.
+    callback search-step-tab(int);
+    // Трек на вкладке подборки: список становится подборкой и прокручивается к нему.
+    callback pick-tab-track(int);
+    callback cycle-repeat();
+    // Настройки: переставить вкладку поиска.
+    callback move-search-tab(int, int);
+    // «О треке» для играющего трека: с экрана «Сейчас играет».
+    callback show-current-info();
+    // Окно поиска открыли: история и каталог целиком.
+    callback search-opened();
+    callback search-edited(string);
+    // Enter в поле или «Найти»: искать текст. Каждый применённый запрос ложится в историю.
+    callback search-submit(string);
+    // Запрос из истории - по номеру строки в показанном списке.
+    callback search-pick-history(int);
+    callback search-remove-history(int);
+    callback search-clear-history();
+    callback catalog-kind-changed(CatalogKind);
+    // Выбор в каталоге или щелчок по ссылке: треки с этим значением поля.
+    callback search-field(CatalogKind, string);
+    // Кнопка «назад»: снова все треки.
+    callback search-back();
+    // «Назад» Android на главном экране: приложение уходит в фон, музыка играет дальше.
+    callback send-to-back();
+    callback toggle-play();
+    callback previous();
+    callback next();
+    callback seek-back();
+    callback seek-forward();
+    callback seek-to(float);
+    // Прилипание к закладкам на полосе перемотки: место и «рядом» долями трека - куда встать.
+    pure callback snap-to-chapter(float, float) -> float;
+    // Перейти к началу куска полосы: из списка закладок под полосой.
+    callback jump-to-chapter(int);
+    callback toggle-mute();
+    callback volume-changed(float);
+    callback tick();
+
+    // Окно поиска: в поле - применённый запрос (выделен), вкладка - «История», она целиком.
+    // Закрывает окно Rust, применив запрос.
+    function open-search() {
+        root.search-input = root.search-prefill;
+        root.search-tab = SearchTabKind.history;
+        root.search-open = true;
+        root.search-opened();
+    }
+
+    // Окна поверх проявляются и гаснут: доля (`*-fade`, от 0 до 1) идёт за флагом окна, это
+    // `opacity` окна; пока она не дошла до нуля, закрытое окно ещё на экране.
+    property <float> search-fade: root.search-open ? 1 : 0;
+    animate search-fade {
+        duration: root.search-open ? Motion.fade-in : Motion.fade-out;
+        easing: ease-out;
+    }
+    property <float> info-fade: root.info-open ? 1 : 0;
+    animate info-fade {
+        duration: root.info-open ? Motion.fade-in : Motion.fade-out;
+        easing: ease-out;
+    }
+    property <float> settings-fade: root.settings-open ? 1 : 0;
+    animate settings-fade {
+        duration: root.settings-open ? Motion.fade-in : Motion.fade-out;
+        easing: ease-out;
+    }
+    property <float> menu-fade: root.menu-open ? 1 : 0;
+    animate menu-fade {
+        duration: root.menu-open ? Motion.fade-in : Motion.fade-out;
+        easing: ease-out;
+    }
+    property <float> sort-fade: root.sort-open ? 1 : 0;
+    animate sort-fade {
+        duration: root.sort-open ? Motion.fade-in : Motion.fade-out;
+        easing: ease-out;
+    }
+    property <float> picker-fade: root.picker-open ? 1 : 0;
+    animate picker-fade {
+        duration: root.picker-open ? Motion.fade-in : Motion.fade-out;
+        easing: ease-out;
+    }
+    property <float> confirm-fade: root.confirm-open ? 1 : 0;
+    animate confirm-fade {
+        duration: root.confirm-open ? Motion.fade-in : Motion.fade-out;
+        easing: ease-out;
+    }
+    property <float> chapters-fade: root.chapters-open ? 1 : 0;
+    animate chapters-fade {
+        duration: root.chapters-open ? Motion.fade-in : Motion.fade-out;
+        easing: ease-out;
+    }
+    property <float> bookmarks-fade: BookmarkEdit.open ? 1 : 0;
+    animate bookmarks-fade {
+        duration: BookmarkEdit.open ? Motion.fade-in : Motion.fade-out;
+        easing: ease-out;
+    }
+    // Сообщение снизу так же, и при появлении чуть поднимается.
+    property <float> notice-fade: root.notice-shown ? 1 : 0;
+    animate notice-fade {
+        duration: root.notice-shown ? Motion.notice-in : Motion.notice-out;
+        easing: ease-out;
+    }
+
+    changed notice-generation => {
+        root.notice-shown = true;
+        notice-timer.restart();
+    }
+
+    notice-timer := Timer {
+        interval: 3s;
+        running: root.notice-shown;
+        triggered => {
+            root.notice-shown = false;
+        }
+    }
+
+    changed search-open => {
+        if !root.search-open {
+            keys.focus();
+        }
+    }
+
+    // Буква без учёта регистра и раскладки: `en` в английской, `ru` - та же клавиша в русской.
+    pure function letter(event: KeyEvent, en: string, ru: string) -> bool {
+        return event.text == en || event.text == en.to-uppercase() || event.text == ru || event.text == ru.to-uppercase();
+    }
+
+    // Включить строку списка, как щелчком. В узком окне другой трек только включается: экран
+    // «Сейчас играет» каждый раз не выезжает (попросил пользователь 28.12.2026), он открывается
+    // из футера; касание играющего трека открывает экран, без паузы.
+    function activate-track(index: int) {
+        if root.compact && index == root.current-index && root.has-track {
+            root.now-open = true;
+        } else {
+            root.play-track(index);
+        }
+    }
+
+    function step-volume(delta: float) {
+        root.volume = clamp(root.volume + delta, 0, 100);
+        root.volume-changed(root.volume);
+    }
+
+    // Клавиши главного окна и экрана «Сейчас играет»; список - в настройках, раздел «Клавиши».
+    // Буквы проверяются и в русской раскладке. true - клавиша обработана.
+    function main-key(event: KeyEvent) -> bool {
+        let ctrl = event.modifiers.control;
+        let alt = event.modifiers.alt;
+        if ctrl && root.letter(event, "f", "а") {
+            root.open-search();
+            return true;
+        }
+        if ctrl && (event.text == "," || root.letter(event, ",", "б")) {
+            root.settings-open = true;
+            return true;
+        }
+        // Esc и «Назад» сворачивают экран «Сейчас играет», даже если фокус ушёл с него (было окно «О треке»).
+        if Theme.close-key(event) && root.now-open {
+            root.now-open = false;
+            return true;
+        }
+        if Theme.close-key(event) && root.selecting {
+            root.selection-cancel();
+            return true;
+        }
+        // «Назад» Android на главном экране: в отобранном списке - снова все треки, иначе в фон,
+        // как «Домой». Не взятый «Назад» система поняла бы как «закрыть приложение».
+        if event.text == Key.Back {
+            if BookmarkEdit.open {
+                return true;
+            }
+            if root.search-active && root.has-music-dir && !root.needs-file-access {
+                root.search-back();
+            } else {
+                root.send-to-back();
+            }
+            return true;
+        }
+        // Редактор закладок лежит внутри: его клавиши, не взятые полями, сюда не идут.
+        if BookmarkEdit.open || !root.has-music-dir || root.needs-file-access {
+            return false;
+        }
+        if ctrl && root.letter(event, "a", "ф") {
+            root.selection-all();
+            return true;
+        }
+        if ctrl && event.text == Key.LeftArrow {
+            root.previous();
+            return true;
+        }
+        if ctrl && event.text == Key.RightArrow {
+            root.next();
+            return true;
+        }
+        if alt && event.text == Key.LeftArrow && root.search-active && !root.now-open {
+            root.search-back();
+            return true;
+        }
+        if ctrl || alt || event.modifiers.meta {
+            return false;
+        }
+        if event.text == " " {
+            root.toggle-play();
+            return true;
+        }
+        if event.text == Key.LeftArrow {
+            root.seek-back();
+            return true;
+        }
+        if event.text == Key.RightArrow {
+            root.seek-forward();
+            return true;
+        }
+        if event.text == "+" || event.text == "=" {
+            root.step-volume(5);
+            return true;
+        }
+        if event.text == "-" || event.text == "_" {
+            root.step-volume(-5);
+            return true;
+        }
+        if root.letter(event, "m", "ь") {
+            root.toggle-mute();
+            return true;
+        }
+        if root.letter(event, "r", "к") {
+            root.cycle-repeat();
+            return true;
+        }
+        if root.letter(event, "s", "ы") {
+            root.toggle-shuffle();
+            return true;
+        }
+        if root.letter(event, "i", "ш") {
+            if root.has-track {
+                root.show-current-info();
+            }
+            return true;
+        }
+        // Дальше - список треков; под экраном «Сейчас играет» его не видно.
+        if root.now-open {
+            return false;
+        }
+        if event.text == Key.UpArrow {
+            track-list.move-cursor(-1);
+            return true;
+        }
+        if event.text == Key.DownArrow {
+            track-list.move-cursor(1);
+            return true;
+        }
+        if event.text == Key.PageUp {
+            track-list.move-cursor(-track-list.page-rows());
+            return true;
+        }
+        if event.text == Key.PageDown {
+            track-list.move-cursor(track-list.page-rows());
+            return true;
+        }
+        if event.text == Key.Home {
+            track-list.cursor-to(0);
+            return true;
+        }
+        if event.text == Key.End {
+            track-list.cursor-to(root.tracks.length - 1);
+            return true;
+        }
+        if event.text == Key.Backspace && root.search-active {
+            root.search-back();
+            return true;
+        }
+        let row = track-list.cursor-row();
+        if event.text == Key.Return {
+            if row >= 0 && root.selecting {
+                root.select-track(row, event.modifiers.shift);
+            } else if row >= 0 {
+                root.activate-track(row);
+            }
+            return true;
+        }
+        // Меню трека: клавиша меню или Shift+F10; без рамки - у играющего трека.
+        if event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10) {
+            if row >= 0 {
+                root.open-menu(row);
+            } else if root.current-index >= 0 {
+                root.open-menu(root.current-index);
+            }
+            return true;
+        }
+        if event.text == Key.Delete {
+            if root.selecting && root.selection-count > 0 {
+                root.selection-delete();
+            } else if row >= 0 {
+                root.delete-track(row);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    // Ссылка (исполнитель, альбом): поиск по ней, а экран «Сейчас играет» и «О треке» закрываются.
+    function follow-link(kind: CatalogKind, value: string) {
+        root.now-open = false;
+        root.info-open = false;
+        root.search-field(kind, value);
+        keys.focus();
+    }
+
+    changed compact => {
+        if !root.compact {
+            root.now-open = false;
+        }
+    }
+
+    // Нажали на уведомление (Android): экран «Сейчас играет» - он есть только в узком окне
+    // и при выбранном треке. Открытый редактор закладок не прячется (в нём могут быть правки),
+    // открытые окна поверх остаются сверху, под ними - экран.
+    public function show-now-playing() {
+        if root.compact && root.has-music-dir && root.has-track && !BookmarkEdit.open {
+            root.now-open = true;
+        }
+    }
+
+    changed editor-open => {
+        if !root.editor-open && root.now-after-editor {
+            root.now-after-editor = false;
+            root.now-open = root.compact;
+        }
+    }
+
+    // Экран «Сейчас играет» свернуть и открыть редактор закладок поверх списка.
+    function bookmarks-from-now-playing() {
+        root.now-after-editor = true;
+        root.now-open = false;
+        BookmarkEdit.open-editor();
+        if !BookmarkEdit.open {
+            root.now-after-editor = false;
+            root.now-open = true;
+        }
+    }
+
+    Timer {
+        interval: root.frame-interval;
+        running: root.ticking;
+        triggered => {
+            root.tick();
+        }
+    }
+
+    // Размер задан явно: окно не берёт свой минимум из содержимого. Иначе петля - узкий режим
+    // зависит от ширины окна, а минимум содержимого - от узкого режима. Минимум окна - min-width
+    // и min-height выше, под них содержимое и свёрстано.
+    keys := FocusScope {
+        x: root.safe-x;
+        y: root.safe-y;
+        width: root.safe-width;
+        height: root.safe-height;
+
+        key-pressed(event) => {
+            if root.main-key(event) {
+                return accept;
+            }
+            return reject;
+        }
+
+        // Три карточки на фоне окна: шапка, список, футер. Между ними и по краям - `gap`.
+        VerticalLayout {
+          padding: root.gap;
+          spacing: root.gap;
+
+          // Шапка и список; редактор закладок ложится поверх них, а футер остаётся доступен.
+          Rectangle {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+            spacing: root.gap;
+
+            // Шапка: поиск и кнопки.
+            header := Rectangle {
+                background: root.card-color;
+                border-radius: root.card-radius;
+                border-width: 1px;
+                border-color: root.card-border;
+
+                VerticalLayout {
+                // Одна строка: «назад», пока список отфильтрован; поле поиска на всю ширину,
+                // за ним настройки и сортировка списка. В режиме выбора - полоса выбора.
+                HorizontalLayout {
+                    padding: 10px;
+
+                    if root.selecting: SelectionBar {
+                        label: root.selection-label;
+                        count: root.selection-count;
+                        all-selected: root.all-selected;
+                        cancel => {
+                            root.selection-cancel();
+                        }
+                        toggle-all => {
+                            root.selection-all();
+                        }
+                        to-playlist => {
+                            root.selection-to-playlist();
+                        }
+                        delete => {
+                            root.selection-delete();
+                        }
+                    }
+
+                  if !root.selecting: HorizontalLayout {
+                    spacing: 8px;
+
+                    if root.search-active: BackButton {
+                        accent: root.accent;
+                        clicked => {
+                            root.search-back();
+                        }
+                    }
+
+                    SearchButton {
+                        text: root.search-label;
+                        scope: root.search-scope;
+                        compact: root.compact;
+                        active: root.search-active;
+                        accent: root.accent;
+                        clicked => {
+                            root.open-search();
+                        }
+                    }
+
+                    SortButton {
+                        choice: root.tracks-sort;
+                        clicked => {
+                            root.sort-open = true;
+                        }
+                    }
+
+                    SettingsButton {
+                        clicked => {
+                            root.settings-open = true;
+                        }
+                    }
+                  }
+                }
+                }
+            }
+
+            // Под шапкой - карточка со списком треков. Список есть всегда (без папки - скрыт):
+            // к нему обращаются клавиши.
+            Rectangle {
+                vertical-stretch: 1;
+                background: root.card-color;
+                border-radius: root.card-radius;
+                border-width: 1px;
+                border-color: root.card-border;
+
+                track-list := TrackList {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    visible: root.has-music-dir && !root.needs-file-access;
+                    border-radius: root.card-radius;
+                    tracks: root.tracks;
+                    generation: root.list-generation;
+                    scroll-row: root.list-scroll-row;
+                    scroll-offset: root.list-scroll-offset;
+                    current-index: root.current-index;
+                    selecting: root.selecting;
+                    empty-text: root.tracks-empty-text;
+                    spectrum: root.spectrum;
+                    accent: root.accent;
+                    light-accent: root.accent-dark-text;
+                    tint: Theme.tint(root.cover-accent);
+                    // В узком окне по другому треку - только включает его, по играющему -
+                    // открывает экран «Сейчас играет», без паузы.
+                    play-track(index) => {
+                        root.activate-track(index);
+                    }
+                    select-track(index, shift) => {
+                        root.select-track(index, shift);
+                    }
+                    open-menu(index) => {
+                        root.open-menu(index);
+                    }
+                }
+
+                if root.needs-file-access: VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    alignment: center;
+                    padding: 24px;
+                    spacing: 12px;
+
+                    Text {
+                        text: @tr("Нужен доступ к файлам");
+                        font-size: 18px * Theme.font-scale;
+                        color: Theme.ink(#e6e6ea);
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: @tr("Плеер читает музыку прямо из памяти телефона. Разрешите ему доступ ко всем файлам и вернитесь сюда.");
+                        font-size: 14px * Theme.font-scale;
+                        color: Theme.ink(#a8a8b2);
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+
+                        // Свои кнопки, скруглённые, как в настройках (28.12.2026).
+                        TextButton {
+                            height: 36px;
+                            border-radius: 10px;
+                            text: @tr("Разрешить доступ");
+                            clicked => {
+                                root.request-file-access();
+                            }
+                        }
+                    }
+                }
+
+                if !root.has-music-dir && !root.needs-file-access: VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    alignment: center;
+                    spacing: 12px;
+
+                    Text {
+                        text: @tr("Папка с музыкой не выбрана");
+                        font-size: 18px * Theme.font-scale;
+                        color: Theme.ink(#e6e6ea);
+                        horizontal-alignment: center;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+
+                        TextButton {
+                            height: 36px;
+                            border-radius: 10px;
+                            text: @tr("Открыть настройки");
+                            clicked => {
+                                root.settings-open = true;
+                            }
+                        }
+                    }
+                }
+            }
+            }
+
+            if BookmarkEdit.open || root.bookmarks-fade > 0: BookmarksPanel {
+                opacity: root.bookmarks-fade;
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                accent: root.accent;
+                accent-dark-text: root.accent-dark-text;
+                close => {
+                    BookmarkEdit.close();
+                    keys.focus();
+                }
+            }
+          }
+
+            // Футер - нижняя карточка: сверху полоса перемотки, под ней обложка и кнопки.
+            if root.has-music-dir: Rectangle {
+                background: root.card-color;
+                border-radius: root.card-radius;
+                border-width: 1px;
+                border-color: root.card-border;
+
+                VerticalLayout {
+                    // Полоса перемотки во всю ширину, отступы по краям - как у обложки и кнопок
+                    // футера; время (`FooterTime`, поле шириной с самую длинную запись для трека) -
+                    // под полосой слева. Так и в узком, и в широком окне (широкое - с 28.12.2026,
+                    // просьба пользователя): все видимые промежутки сверху вниз - по 16 px.
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: 8px;
+
+                        SeekBar {
+                            progress: root.progress;
+                            duration: root.duration;
+                            enabled: root.has-track && root.duration > 0;
+                            accent: root.accent;
+                            dark-text: root.accent-dark-text;
+                            chapters: root.chapters;
+                            seek(fraction) => {
+                                root.seek-to(fraction);
+                            }
+                            snap(at, reach) => {
+                                return root.snap-to-chapter(at, reach);
+                            }
+                        }
+                    }
+
+                    // Узкое окно: под полосой слева время, под ним отдельной строкой плашка закладки во
+                    // всю ширину (длинное название - с многоточием). В одной строке плашка ужимала время
+                    // треков дольше часа (попросил пользователь 27.12.2026). Все видимые промежутки
+                    // сверху вниз одинаковые, по 16 px (тоже просьба): край карточки - полоса - время -
+                    // плашка - обложка - край; поля ниже подобраны под это по снимкам стенда. Шрифт
+                    // Android ставит цифры на ~1,5 px выше, чем шрифт Linux: там время на 1 px ниже,
+                    // а всё под ним на 2 px выше (замер по снимку телефона).
+                    if root.compact && root.now-time != "": HorizontalLayout {
+                        alignment: start;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: Theme.android ? 1px : 0px;
+                        padding-bottom: root.has-chapters ? 0px : Theme.android ? 5px : 7px;
+
+                        // Высота задана: иначе строка забирает у списка всю свободную высоту окна.
+                        FooterTime {
+                            height: 24px;
+                            text: root.now-time;
+                            template: root.now-time-template;
+                            clicked => {
+                                root.time-clicked();
+                            }
+                        }
+                    }
+
+                    if root.compact && root.has-chapters: HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: root.now-time == "" ? 0px : Theme.android ? 9px : 11px;
+                        padding-bottom: 12px;
+
+                        ChapterLabel {
+                            horizontal-stretch: 1;
+                            roomy: true;
+                            title: root.chapter-title;
+                            counter: root.chapter-counter;
+                            open => {
+                                root.chapters-open = true;
+                            }
+                        }
+                    }
+
+                    // Широкое окно: под полосой одна строка - время слева, плашка закладки по центру
+                    // строки (щелчок - все закладки), но не ближе 16 px к времени; закладок нет -
+                    // только время. Плашка выше цифр, поэтому с ней промежутки до полосы и до обложки
+                    // (по 16 px) считаются от неё, без неё - от цифр, поля как в узком окне.
+                    if !root.compact && root.now-time != "": Rectangle {
+                        property <length> top: root.has-chapters ? 7px : Theme.android ? 1px : 0px;
+                        property <length> bottom: root.has-chapters ? 12px : Theme.android ? 5px : 7px;
+                        height: self.top + 24px + self.bottom;
+
+                        wide-time := FooterTime {
+                            x: 12px;
+                            y: parent.top;
+                            height: 24px;
+                            text: root.now-time;
+                            template: root.now-time-template;
+                            clicked => {
+                                root.time-clicked();
+                            }
+                        }
+
+                        if root.has-chapters: ChapterLabel {
+                            width: min(self.preferred-width, parent.width - 2 * (12px + wide-time.width + 16px));
+                            x: (parent.width - self.width) / 2;
+                            y: parent.top;
+                            title: root.chapter-title;
+                            counter: root.chapter-counter;
+                            open => {
+                                root.chapters-open = true;
+                            }
+                        }
+                    }
+
+                    PlayerBar {
+                        compact: root.compact;
+                        cover: root.cover;
+                        has-cover: root.has-cover;
+                        spin-cover: root.spin-cover;
+                        title: root.now-title;
+                        artist: root.now-artist;
+                        artist-parts: root.now-artist-parts;
+                        album: root.now-album;
+                        error: root.player-error;
+                        can-play: root.has-track || root.tracks.length > 0;
+                        has-track: root.has-track;
+                        playing: root.playing;
+                        muted: root.muted;
+                        volume <=> root.volume;
+                        accent: root.accent;
+                        accent-dark-text: root.accent-dark-text;
+                        repeat-mode: root.repeat-mode;
+                        shuffle: root.shuffle;
+                        card-color: root.card-color;
+                        cycle-repeat => {
+                            root.cycle-repeat();
+                        }
+                        toggle-shuffle => {
+                            root.toggle-shuffle();
+                        }
+                        open-menu => {
+                            root.open-current-menu();
+                        }
+                        toggle-play => {
+                            root.toggle-play();
+                        }
+                        previous => {
+                            root.previous();
+                        }
+                        next => {
+                            root.next();
+                        }
+                        seek-back => {
+                            root.seek-back();
+                        }
+                        seek-forward => {
+                            root.seek-forward();
+                        }
+                        toggle-mute => {
+                            root.toggle-mute();
+                        }
+                        volume-changed(value) => {
+                            root.volume-changed(value);
+                        }
+                        expand => {
+                            root.now-open = true;
+                        }
+                        artist-link(name) => {
+                            root.follow-link(CatalogKind.artist, name);
+                        }
+                        album-link(album) => {
+                            root.follow-link(CatalogKind.album, album);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Экран «Сейчас играет» выезжает снизу и уезжает вниз: `now-shift` - 0 открыт, 1 внизу;
+    // пока он не доехал вниз, экран ещё на месте.
+    // Касание: экран тянут вниз - он едет за пальцем (`now-drag`). Отпустили: бросили вниз
+    // (`now-speed`, px в мс по последним движениям) или утянули дальше трети - закрыт, иначе
+    // плавно встаёт на место. Мышью (Linux) не тянется.
+    property <float> now-shift: root.now-open ? 0 : 1;
+    animate now-shift {
+        duration: Motion.slide;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    property <length> now-drag;
+    property <bool> now-dragging;
+    animate now-drag {
+        duration: root.now-dragging ? 0ms : Motion.slide;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    property <float> now-speed;
+    property <length> now-last-y;
+    property <duration> now-last-t;
+
+    if root.compact && root.has-music-dir && (root.now-open || root.now-shift < 1): now-swipe := SwipeGestureHandler {
+        x: root.safe-x;
+        y: root.safe-y;
+        width: root.safe-width;
+        // Свайп - только над полосой перемотки (`swipe-bottom`), экран ниже выходит за жест.
+        // Касание вне своей области жест Slint не видит, оно сразу идёт экрану: полосу,
+        // кнопки и громкость можно тянуть в любую сторону, экран за пальцем не поедет.
+        height: min(root.safe-height, now.swipe-bottom);
+        enabled: Theme.touch && root.now-open;
+        handle-swipe-down: true;
+        moved => {
+            if !root.now-dragging {
+                root.now-dragging = true;
+                root.now-speed = 0;
+                root.now-last-y = 0;
+                root.now-last-t = animation-tick();
+            }
+            root.now-drag = max(0px, self.current-position.y - self.pressed-position.y);
+            if animation-tick() - root.now-last-t >= 12ms {
+                root.now-speed = (root.now-drag - root.now-last-y) / 1px / ((animation-tick() - root.now-last-t) / 1ms);
+                root.now-last-y = root.now-drag;
+                root.now-last-t = animation-tick();
+            }
+        }
+        swiped => {
+            root.now-dragging = false;
+            // Палец постоял перед тем, как отпустить, - броска не было.
+            if animation-tick() - root.now-last-t > 90ms {
+                root.now-speed = 0;
+            }
+            if (root.now-speed > 0.45 && root.now-drag > 16px)
+                || (root.now-speed > -0.3 && root.now-drag > root.safe-height / 3) {
+                root.now-open = false;
+                keys.focus();
+            }
+            root.now-drag = 0;
+        }
+        cancelled => {
+            root.now-dragging = false;
+            root.now-drag = 0;
+        }
+
+        now := NowPlaying {
+            x: 0;
+            y: root.now-shift * root.safe-height + root.now-drag;
+            active: root.now-open;
+            width: parent.width;
+            height: root.safe-height;
+            cover: root.cover-large;
+            has-cover: root.has-cover;
+            title: root.now-title;
+            artist: root.now-artist;
+            artist-parts: root.now-artist-parts;
+            album: root.now-album;
+            elapsed: root.now-elapsed;
+            total: root.now-total;
+            time-clicked => {
+                root.time-clicked();
+            }
+            error: root.player-error;
+            can-play: root.has-track || root.tracks.length > 0;
+            has-track: root.has-track;
+            playing: root.playing;
+            spin-cover: root.spin-cover;
+            muted: root.muted;
+            volume <=> root.volume;
+            progress: root.progress;
+            duration: root.duration;
+            chapters: root.chapters;
+            has-chapters: root.has-chapters;
+            chapter-title: root.chapter-title;
+            chapter-counter: root.chapter-counter;
+            chapter-index: root.chapter-index;
+            spectrum: root.spectrum;
+            accent: root.accent;
+            accent-dark-text: root.accent-dark-text;
+            tint: Theme.tint(root.cover-accent);
+            repeat-mode: root.repeat-mode;
+            shuffle: root.shuffle;
+            cycle-repeat => {
+                root.cycle-repeat();
+            }
+            toggle-shuffle => {
+                root.toggle-shuffle();
+            }
+            open-menu => {
+                root.open-current-menu();
+            }
+            close => {
+                root.now-open = false;
+                keys.focus();
+            }
+            artist-link(name) => {
+                root.follow-link(CatalogKind.artist, name);
+            }
+            album-link(album) => {
+                root.follow-link(CatalogKind.album, album);
+            }
+            open-bookmarks => {
+                root.bookmarks-from-now-playing();
+            }
+            toggle-play => {
+                root.toggle-play();
+            }
+            previous => {
+                root.previous();
+            }
+            next => {
+                root.next();
+            }
+            seek-back => {
+                root.seek-back();
+            }
+            seek-forward => {
+                root.seek-forward();
+            }
+            seek-to(fraction) => {
+                root.seek-to(fraction);
+            }
+            snap(at, reach) => {
+                return root.snap-to-chapter(at, reach);
+            }
+            open-chapters => {
+                root.chapters-open = true;
+            }
+            key(event) => {
+                return root.main-key(event);
+            }
+            toggle-mute => {
+                root.toggle-mute();
+            }
+            volume-changed(value) => {
+                root.volume-changed(value);
+            }
+        }
+    }
+
+    if root.search-open || root.search-fade > 0: SearchPanel {
+        opacity: root.search-fade;
+        x: root.safe-x;
+        y: root.safe-y;
+        width: root.safe-width;
+        height: root.safe-height;
+        text <=> root.search-input;
+        history: root.search-history;
+        has-history: root.search-has-history;
+        covered: root.confirm-open;
+        catalog: root.catalog;
+        tab-tracks: root.tab-tracks;
+        playlists: root.playlists;
+        tab <=> root.search-tab;
+        tabs: root.search-tabs;
+        kind <=> root.catalog-kind;
+        new-playlist-open <=> root.new-playlist-open;
+        new-playlist-name <=> root.new-playlist-name;
+        new-playlist-error: root.new-playlist-error;
+        accent: root.accent;
+        accent-dark-text: root.accent-dark-text;
+
+        close => {
+            root.search-open = false;
+        }
+        edited(text) => {
+            root.search-edited(text);
+        }
+        search(text) => {
+            root.search-submit(text);
+        }
+        pick-history(row) => {
+            root.search-pick-history(row);
+        }
+        remove-history(row) => {
+            root.search-remove-history(row);
+        }
+        clear-history => {
+            root.search-clear-history();
+        }
+        pick-catalog(kind, value) => {
+            root.search-field(kind, value);
+        }
+        kind-changed(kind) => {
+            root.catalog-kind-changed(kind);
+        }
+        step-tab(step) => {
+            root.search-step-tab(step);
+        }
+        tab-changed(kind) => {
+            root.search-tab-changed(kind);
+        }
+        pick-tab-track(row) => {
+            root.pick-tab-track(row);
+        }
+        open-playlist(row) => {
+            root.open-playlist(row);
+        }
+        delete-playlist(row) => {
+            root.delete-playlist(row);
+        }
+        create-playlist(name) => {
+            root.create-playlist(name);
+        }
+    }
+
+    if root.info-open || root.info-fade > 0: TrackInfoPanel {
+        opacity: root.info-fade;
+        x: root.safe-x;
+        y: root.safe-y;
+        width: root.safe-width;
+        height: root.safe-height;
+        info: root.info;
+        accent: root.accent;
+        accent-dark-text: root.accent-dark-text;
+
+        close => {
+            root.info-open = false;
+            keys.focus();
+        }
+        artist-link(name) => {
+            root.follow-link(CatalogKind.artist, name);
+        }
+        album-link(album) => {
+            root.follow-link(CatalogKind.album, album);
+        }
+    }
+
+    if root.settings-open || root.settings-fade > 0: SettingsPanel {
+        opacity: root.settings-fade;
+        x: root.safe-x;
+        y: root.safe-y;
+        width: root.safe-width;
+        height: root.safe-height;
+        music-dir-input <=> root.music-dir-input;
+        watch-enabled <=> root.watch-enabled;
+        picking-folder: root.picking-folder;
+        error: root.settings-error;
+        library-status: root.library-status;
+        can-sync: root.has-music-dir;
+        scanning: root.scanning;
+        search-tabs: root.search-tab-settings;
+        theme: root.theme-choice;
+        language <=> root.language;
+        language-picked(index) => {
+            root.language-picked(index);
+        }
+        accent: root.accent;
+        accent-dark-text: root.accent-dark-text;
+
+        theme-picked(choice) => {
+            root.theme-picked(choice);
+        }
+        close => {
+            root.settings-open = false;
+            keys.focus();
+        }
+        pick-folder => {
+            root.pick-folder();
+        }
+        folder-entered(path) => {
+            root.folder-entered(path);
+        }
+        spin-cover <=> root.spin-cover;
+        keep-playing <=> root.keep-playing;
+        equalizer <=> root.equalizer;
+        animations <=> root.animations;
+        equalizer-toggled(on) => {
+            root.equalizer-toggled(on);
+        }
+        animations-toggled(on) => {
+            root.animations-toggled(on);
+        }
+        audio-system: root.audio-system;
+        audio-available: root.audio-available;
+        audio-outputs: root.audio-outputs;
+        audio-output: root.audio-output;
+        audio-error: root.audio-error;
+        audio-system-picked(system) => {
+            root.audio-system-picked(system);
+        }
+        audio-output-picked(id) => {
+            root.audio-output-picked(id);
+        }
+        spin-cover-toggled(on) => {
+            root.spin-cover-toggled(on);
+        }
+        keep-playing-toggled(on) => {
+            root.keep-playing-toggled(on);
+        }
+        watch-toggled(enabled) => {
+            root.watch-toggled(enabled);
+        }
+        sync => {
+            root.sync-library();
+        }
+        tab-shown(index, on) => {
+            root.search-tab-shown(index, on);
+        }
+        covered: root.confirm-open;
+        sync-enabled <=> root.sync-enabled;
+        sync-note: root.sync-note;
+        sync-status: root.sync-status;
+        sync-toggled(on) => {
+            root.sync-toggled(on);
+        }
+        move-tab(from, to) => {
+            root.move-search-tab(from, to);
+        }
+    }
+
+    if root.menu-open || root.menu-fade > 0: TrackMenuPanel {
+        opacity: root.menu-fade;
+        x: root.safe-x;
+        y: root.safe-y;
+        width: root.safe-width;
+        height: root.safe-height;
+        title: root.menu-title;
+        artist: root.menu-artist;
+        artist-parts: root.menu-artist-parts;
+        album: root.menu-album;
+        favorite: root.menu-favorite;
+        in-playlist: root.menu-in-playlist;
+        accent: root.accent;
+
+        close => {
+            root.menu-open = false;
+            keys.focus();
+        }
+        link(kind, value) => {
+            root.menu-open = false;
+            root.follow-link(kind, value);
+        }
+        // Окно закрывается до пункта: пункт может открыть другое окно поверх.
+        action(action) => {
+            root.menu-open = false;
+            keys.focus();
+            root.track-action(action);
+        }
+    }
+
+    if root.sort-open || root.sort-fade > 0: SortPanel {
+        opacity: root.sort-fade;
+        x: root.safe-x;
+        y: root.safe-y;
+        width: root.safe-width;
+        height: root.safe-height;
+        choice: root.tracks-sort;
+        subtitle: root.sort-subtitle;
+        has-natural: root.sort-has-natural;
+        accent: root.accent;
+
+        close => {
+            root.sort-open = false;
+            keys.focus();
+        }
+        picked(choice) => {
+            root.tracks-sort = choice;
+            root.sort-changed(choice);
+        }
+    }
+
+    if root.picker-open || root.picker-fade > 0: PlaylistPickerPanel {
+        opacity: root.picker-fade;
+        x: root.safe-x;
+        y: root.safe-y;
+        width: root.safe-width;
+        height: root.safe-height;
+        subtitle: root.picker-subtitle;
+        playlists: root.playlists;
+        new-open <=> root.new-playlist-open;
+        new-name <=> root.new-playlist-name;
+        new-error: root.new-playlist-error;
+        accent: root.accent;
+        accent-dark-text: root.accent-dark-text;
+
+        close => {
+            root.picker-open = false;
+            keys.focus();
+        }
+        pick(row) => {
+            root.pick-playlist(row);
+        }
+        create(name) => {
+            root.create-playlist(name);
+        }
+    }
+
+    if root.confirm-open || root.confirm-fade > 0: ConfirmPanel {
+        opacity: root.confirm-fade;
+        x: root.safe-x;
+        y: root.safe-y;
+        width: root.safe-width;
+        height: root.safe-height;
+        title: root.confirm-title;
+        message: root.confirm-message;
+        confirm-text: root.confirm-button;
+
+        // Под подтверждением бывает окно поиска или настройки: фокус возвращают они сами (`covered`).
+        close => {
+            root.confirm-open = false;
+            if !root.search-open && !root.settings-open {
+                keys.focus();
+            }
+        }
+        confirm => {
+            root.confirm-accepted();
+        }
+    }
+
+    if root.chapters-open || root.chapters-fade > 0: ChaptersPanel {
+        opacity: root.chapters-fade;
+        x: root.safe-x;
+        y: root.safe-y;
+        width: root.safe-width;
+        height: root.safe-height;
+        track: root.now-title + (root.now-artist != "" ? " · " + root.now-artist : "");
+        chapters: root.chapters;
+        current: root.chapter-index;
+        accent: root.accent;
+
+        close => {
+            root.chapters-open = false;
+            keys.focus();
+        }
+        jump(index) => {
+            root.chapters-open = false;
+            keys.focus();
+            root.jump-to-chapter(index);
+        }
+        // Редактор - поверх списка; с экрана «Сейчас играет» тот сворачивается и потом
+        // возвращается.
+        edit => {
+            root.chapters-open = false;
+            keys.focus();
+            if root.now-open {
+                root.bookmarks-from-now-playing();
+            } else {
+                BookmarkEdit.open-editor();
+            }
+        }
+    }
+
+    if root.notice-shown || root.notice-fade > 0: Toast {
+        widest: min(560px, root.safe-width - 32px);
+        opacity: root.notice-fade;
+        x: root.safe-x + (root.safe-width - self.width) / 2;
+        y: root.safe-y + root.safe-height - 160px + (1 - root.notice-fade) * 12px;
+        text: root.notice;
+    }
+}

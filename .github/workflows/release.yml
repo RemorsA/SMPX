@@ -1,0 +1,59 @@
+# Release: a pushed tag v* builds the Linux archive and publishes it as a GitHub release.
+# Versions 0.x are marked as pre-release. The APK is built locally (android/build.sh) and
+# attached to the release by hand.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    # Built inside Ubuntu 22.04: the binary needs glibc 2.35 and runs on newer systems too.
+    container: ubuntu:22.04
+    steps:
+      - name: Build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config libasound2-dev libfontconfig-dev
+      - uses: actions/checkout@v7
+      - name: Rust
+        run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+      - name: Build
+        run: |
+          . "$HOME/.cargo/env"
+          cargo build --release --locked
+      - name: Package
+        run: |
+          dir="smpx-${GITHUB_REF_NAME#v}-linux-x86_64"
+          mkdir "$dir"
+          cp target/release/smpx packaging/install.sh packaging/io.github.remorsa.smpx.desktop \
+            packaging/io.github.remorsa.smpx.svg LICENSE README.md "$dir/"
+          tar -czf "$dir.tar.gz" "$dir"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: smpx-*-linux-x86_64.tar.gz
+
+  release:
+    needs: linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          prerelease=""
+          case "$version" in 0.*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" smpx-*-linux-x86_64.tar.gz \
+            --title "SMPX $version" --notes-file packaging/release-notes.md $prerelease

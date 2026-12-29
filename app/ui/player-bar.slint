@@ -1,0 +1,342 @@
+import { CoverArt, IconButton, Icons, LinkLine, LinkPart, PlayButton, RepeatButton, RepeatMode, SeekButton, ShuffleButton, VolumeButton, VolumeSlider } from "widgets.slint";
+import { MoreButton } from "track-list.slint";
+import { Motion, Theme } from "theme.slint";
+
+// Время у полосы перемотки футера: «прошло / всего» жирным в поле ширины самой длинной записи
+// для этого трека (`template`), чтобы соседи не сдвигались каждую секунду. Щелчок - «-осталось /
+// всего» и обратно.
+export component FooterTime inherits Rectangle {
+    in property <string> text;
+    in property <string> template;
+    callback clicked();
+
+    width: max(sample.preferred-width, label.preferred-width) + 2px;
+    min-height: sample.preferred-height;
+
+    sample := Text {
+        visible: false;
+        text: root.template;
+        font-size: 11px * Theme.font-scale;
+        font-weight: 600;
+    }
+
+    label := Text {
+        width: parent.width;
+        text: root.text;
+        font-size: 11px * Theme.font-scale;
+        font-weight: 600;
+        color: area.has-hover ? Theme.ink(#e6e6ea) : Theme.ink(#b4b4bc);
+        horizontal-alignment: left;
+        vertical-alignment: center;
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Футер - нижняя карточка окна: слева «⋯» в кружке (меню играющего трека), обложка и трек, справа
+// громкость и кнопки. Над ним в той же карточке полоса перемотки (`SeekBar` в окне),
+// эквалайзер - фоном в карточке играющего трека. Фон даёт карточка окна.
+// В узком окне (`compact`) - мини-плеер: без кнопки меню, громкости, перемотки на 10 секунд, перемешивания
+// и повтора, а щелчок по обложке и названию открывает экран «Сейчас играет» (`expand`); исполнитель
+// и альбом там - простой текст, не ссылки (ссылки - на экране «Сейчас играет»).
+export component PlayerBar inherits Rectangle {
+    in property <bool> compact;
+    in property <image> cover;
+    in property <bool> has-cover;
+    // Обложка - вращающаяся пластинка (настройка «Вращать обложку»).
+    in property <bool> spin-cover;
+    in property <string> title;
+    in property <string> artist;
+    // Исполнитель по кускам: имена - ссылки в поиск.
+    in property <[LinkPart]> artist-parts;
+    in property <string> album;
+    in property <string> error;
+    in property <bool> can-play;
+    in property <bool> has-track;
+    in property <bool> playing;
+    in property <bool> muted;
+    in-out property <float> volume;
+    // Цвет по обложке играющего трека.
+    in property <color> accent: #ffffff;
+    in property <bool> accent-dark-text;
+    in property <RepeatMode> repeat-mode;
+    in property <bool> shuffle;
+    // Цвет карточки под футером: им залито отверстие пластинки.
+    in property <color> card-color: Theme.ink(#1e1e24);
+
+    callback toggle-play();
+    callback toggle-shuffle();
+    // «⋯» слева от обложки: меню играющего трека.
+    callback open-menu();
+    callback cycle-repeat();
+    callback previous();
+    callback next();
+    callback seek-back();
+    callback seek-forward();
+    callback toggle-mute();
+    callback volume-changed(float);
+    callback expand();
+    // Щелчок по имени исполнителя или альбому: искать его треки.
+    callback artist-link(string);
+    callback album-link(string);
+
+    // Сменился трек - обложка и название проявляются заново: `swaps` растёт с каждой сменой,
+    // `swaps-shown` догоняет его анимацией, `swap-in` - от 0 до 1.
+    property <int> swaps;
+    property <float> swaps-shown: root.swaps;
+    animate swaps-shown {
+        duration: Motion.swap;
+        easing: ease-out;
+    }
+    property <float> swap-in: 1 - clamp(root.swaps - root.swaps-shown, 0, 1);
+
+    changed title => {
+        root.swaps += 1;
+    }
+    changed artist => {
+        root.swaps += 1;
+    }
+
+    // Снизу 16 px до края карточки, как и все промежутки над обложкой.
+    height: 85px;
+    background: transparent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 4px;
+        padding-bottom: 17px;
+        spacing: root.compact ? 12px : 24px;
+
+        // Слева: обложка, название, ниже исполнитель и альбом (время - под полосой перемотки).
+        // В мини-плеере это кнопка: подсветка под мышью и щелчок - большой экран.
+        // В широком окне название не уже ~110 px: раньше него ужимается громкость (окно от 769 px).
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: root.compact ? 100px : 230px;
+            border-radius: 10px;
+            opacity: root.swap-in;
+            background: root.compact && open-area.has-hover ? Theme.ink(#24242b) : transparent;
+
+            open-area := TouchArea {
+                enabled: root.compact;
+                mouse-cursor: root.compact ? MouseCursor.pointer : MouseCursor.default;
+                clicked => {
+                    root.expand();
+                }
+            }
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            // Меню играющего трека, то же, что «⋯» у карточки в списке; значок - «⋯» в кружке.
+            if !root.compact: VerticalLayout {
+                alignment: center;
+
+                MoreButton {
+                    round: true;
+                    enabled: root.has-track;
+                    clicked => {
+                        root.open-menu();
+                    }
+                }
+            }
+
+            CoverArt {
+                width: 64px;
+                height: 64px;
+                cover: root.cover;
+                has-cover: root.has-cover;
+                spin: root.spin-cover;
+                playing: root.playing;
+                hole-color: root.card-color;
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 1px;
+
+                Text {
+                    text: root.has-track ? root.title : @tr("Ничего не играет");
+                    font-size: 15px * Theme.font-scale;
+                    font-weight: 600;
+                    color: Theme.ink(#ececf0);
+                    overflow: elide;
+                }
+
+                if root.has-track && !root.compact && root.artist-parts.length > 0: LinkLine {
+                    parts: root.artist-parts;
+                    font-size: 13px * Theme.font-scale;
+                    text-color: Theme.ink(#9a9aa4);
+                    clicked(name) => {
+                        root.artist-link(name);
+                    }
+                }
+
+                if !root.has-track || root.compact || root.artist-parts.length == 0: Text {
+                    text: root.has-track ? root.artist : @tr("Выбери трек в списке");
+                    font-size: 13px * Theme.font-scale;
+                    color: Theme.ink(#9a9aa4);
+                    overflow: elide;
+                }
+
+                if root.has-track && !root.compact && root.error == "" && root.album != "": LinkLine {
+                    parts: [{ text: root.album, link: true, gap: false }];
+                    font-size: 12px * Theme.font-scale;
+                    text-color: Theme.ink(#7a7a84);
+                    clicked(album) => {
+                        root.album-link(album);
+                    }
+                }
+
+                if root.has-track && root.compact && root.error == "" && root.album != "": Text {
+                    text: root.album;
+                    font-size: 12px * Theme.font-scale;
+                    color: Theme.ink(#7a7a84);
+                    overflow: elide;
+                }
+
+                // Ошибка - на месте альбома.
+                if root.error != "": Text {
+                    text: root.error;
+                    font-size: 11px * Theme.font-scale;
+                    color: Theme.ink(#ff7b7b);
+                    overflow: elide;
+                }
+            }
+        }
+        }
+
+        // Справа: громкость, затем кнопки управления у самого края.
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            alignment: end;
+            spacing: 4px;
+
+            if !root.compact: VerticalLayout {
+                alignment: center;
+
+                VolumeButton {
+                    silent: root.muted || root.volume <= 0;
+                    clicked => {
+                        root.toggle-mute();
+                    }
+                }
+            }
+
+            // По центру ряда, на одной линии со значком громкости и кнопками.
+            if !root.compact: VerticalLayout {
+                alignment: center;
+
+                VolumeSlider {
+                    min-width: 110px;
+                    preferred-width: 200px;
+                    accent: root.accent;
+                    dark-text: root.accent-dark-text;
+                    value <=> root.volume;
+                    changed(value) => {
+                        root.volume-changed(value);
+                    }
+                }
+            }
+
+            if !root.compact: Rectangle {
+                width: 12px;
+            }
+
+            if !root.compact: VerticalLayout {
+                alignment: center;
+
+                ShuffleButton {
+                    on: root.shuffle;
+                    accent: root.accent;
+                    clicked => {
+                        root.toggle-shuffle();
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                IconButton {
+                    icon: Icons.previous;
+                    enabled: root.can-play;
+                    clicked => {
+                        root.previous();
+                    }
+                }
+            }
+
+            if !root.compact: VerticalLayout {
+                alignment: center;
+
+                SeekButton {
+                    forward: false;
+                    enabled: root.has-track;
+                    clicked => {
+                        root.seek-back();
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                PlayButton {
+                    size: 48px;
+                    accent: root.accent;
+                    dark-icon: root.accent-dark-text;
+                    playing: root.playing;
+                    enabled: root.can-play;
+                    clicked => {
+                        root.toggle-play();
+                    }
+                }
+            }
+
+            if !root.compact: VerticalLayout {
+                alignment: center;
+
+                SeekButton {
+                    forward: true;
+                    enabled: root.has-track;
+                    clicked => {
+                        root.seek-forward();
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                IconButton {
+                    icon: Icons.next;
+                    enabled: root.can-play;
+                    clicked => {
+                        root.next();
+                    }
+                }
+            }
+
+            // Повтор - в широком окне; в узком он на экране «Сейчас играет».
+            if !root.compact: VerticalLayout {
+                alignment: center;
+
+                RepeatButton {
+                    mode: root.repeat-mode;
+                    accent: root.accent;
+                    clicked => {
+                        root.cycle-repeat();
+                    }
+                }
+            }
+        }
+    }
+}

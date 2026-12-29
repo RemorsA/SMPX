@@ -1,0 +1,496 @@
+import { ComboBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+import { CloseButton, Dialog, DialogCard, DialogTitle, Icons, LinkLine, LinkPart, TextButton } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct TagRow {
+    name: string,
+    value: string,
+    // В значении есть слово длиннее строки (ссылка): переносить по буквам, а не по словам.
+    long-word: bool,
+}
+
+// Всё о треке для окна «О треке». Название, исполнитель, альбом и длительность известны сразу,
+// обложка и теги дочитываются из файла в фоне.
+export struct TrackInfo {
+    title: string,
+    artist: string,
+    // Исполнитель по кускам: имена - ссылки в поиск.
+    artist-parts: [LinkPart],
+    album: string,
+    duration: string,
+    cover: image,
+    has-cover: bool,
+    // Пока true, обложка и теги ещё читаются.
+    loading: bool,
+    // Вид тега («ID3v2»); пусто - тегов в файле нет.
+    tags-kind: string,
+    tags: [TagRow],
+    // Теги не прочитались: текст ошибки.
+    error: string,
+    // Теги этого файла можно править.
+    can-edit: bool,
+}
+
+// Строка правки тега.
+export struct EditRow {
+    name: string,
+    value: string,
+    // Новое поле, в файле его ещё нет.
+    added: bool,
+    // Своё новое поле: имя вводится.
+    custom: bool,
+    // Длинное значение (текст песни, комментарий): поле в несколько строк.
+    multiline: bool,
+}
+
+// Правка тегов в окне «О треке». Состояние правки - в Rust, здесь только показ и колбэки.
+export global InfoEdit {
+    in-out property <bool> editing;
+    in property <bool> saving;
+    in property <bool> picking-cover;
+    // Почему не сохранилось.
+    in property <string> error;
+    // Вид тега, в который пойдёт запись.
+    in property <string> kind;
+    in property <[EditRow]> rows;
+    // Пункты «Добавить поле»: первый - заглушка с подписью списка.
+    in property <[string]> addable;
+    // Обложка, как она будет после сохранения.
+    in property <image> cover;
+    in property <bool> has-cover;
+
+    callback start();
+    callback cancel();
+    callback save();
+    callback value-edited(int, string);
+    callback name-edited(int, string);
+    callback remove-field(int);
+    // Номер в `addable` без заглушки.
+    callback add-field(int);
+    callback pick-cover();
+    callback remove-cover();
+}
+
+// Заголовок списка тегов: «Теги» и что за теги в файле.
+component TagsTitle inherits HorizontalLayout {
+    in property <string> summary;
+
+    padding-top: 4px;
+    spacing: 8px;
+
+    Text {
+        text: @tr("Теги");
+        font-size: 14px * Theme.font-scale;
+        font-weight: 600;
+        color: Theme.ink(#e6e6ea);
+        vertical-alignment: center;
+    }
+
+    Text {
+        horizontal-stretch: 1;
+        text: root.summary;
+        font-size: 12px * Theme.font-scale;
+        color: Theme.ink(#7a7a84);
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// Строка правки: подпись (или поле имени у своего поля), значение и кнопка удаления.
+component EditField inherits HorizontalLayout {
+    in property <EditRow> field;
+    in property <bool> enabled;
+    callback value-edited(string);
+    callback name-edited(string);
+    callback remove();
+
+    spacing: 8px;
+
+    if !root.field.custom: Text {
+        width: 130px;
+        text: root.field.name;
+        font-size: 12px * Theme.font-scale;
+        color: Theme.ink(#85858f);
+        wrap: word-wrap;
+        vertical-alignment: root.field.multiline ? top : center;
+    }
+
+    if root.field.custom: LineEdit {
+        width: 130px;
+        font-size: 13px * Theme.font-scale;
+        enabled: root.enabled;
+        text: root.field.name;
+        placeholder-text: @tr("Имя поля");
+        edited(text) => {
+            root.name-edited(text);
+        }
+    }
+
+    if !root.field.multiline: LineEdit {
+        horizontal-stretch: 1;
+        font-size: 13px * Theme.font-scale;
+        enabled: root.enabled;
+        text: root.field.value;
+        placeholder-text: root.field.added ? @tr("Значение") : @tr("Пусто - поле удалится");
+        edited(text) => {
+            root.value-edited(text);
+        }
+    }
+
+    if root.field.multiline: TextEdit {
+        horizontal-stretch: 1;
+        height: 110px;
+        font-size: 13px * Theme.font-scale;
+        enabled: root.enabled;
+        wrap: word-wrap;
+        text: root.field.value;
+        edited(text) => {
+            root.value-edited(text);
+        }
+    }
+
+    VerticalLayout {
+        alignment: root.field.multiline ? start : center;
+
+        CloseButton {
+            size: 26px;
+            enabled: root.enabled;
+            clicked => {
+                root.remove();
+            }
+        }
+    }
+}
+
+// Окно «О треке» поверх главного: обложка, название, исполнитель, альбом, длительность
+// и раскрывающийся список тегов. Закрывается крестиком, Esc или кликом мимо окна;
+// в режиме правки - только крестиком или кнопками внизу.
+export component TrackInfoPanel inherits Rectangle {
+    in property <TrackInfo> info;
+    in property <color> accent: #ffffff;
+    in property <bool> accent-dark-text;
+
+    callback close();
+    // Щелчок по исполнителю или альбому: искать их треки.
+    callback artist-link(string);
+    callback album-link(string);
+
+    property <length> content-height: max(body.preferred-height, body.min-height);
+
+    // Крестик: правка без сохранения отменяется.
+    function close-panel() {
+        if InfoEdit.editing {
+            InfoEdit.cancel();
+        }
+        root.close();
+    }
+
+    background: Dialog.backdrop;
+
+    init => {
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            // В режиме правки Esc не закрывает окно: набранное пропало бы.
+            if Theme.close-key(event) && !InfoEdit.editing {
+                root.close();
+                return accept;
+            }
+            return reject;
+        }
+
+        // Клик по затемнению мимо окна.
+        TouchArea {
+            // Колесо над затемнением не листает то, что под окном.
+            scroll-event(event) => {
+                return accept;
+            }
+            clicked => {
+                if !InfoEdit.editing {
+                    root.close();
+                }
+            }
+        }
+
+        card := DialogCard {
+            width: min(Dialog.card-width, root.width - 2 * Dialog.side-margin);
+            // По содержимому, но не выше окна: дальше - прокрутка. Подписи в две строки
+            // попадают только в min-height, поэтому берётся большее из двух.
+            height: min(root.content-height + footer.height, root.height - 2 * Dialog.edge-margin);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+
+            scroll := ScrollView {
+                // Без y Slint поставил бы окно прокрутки по центру, то есть под футер.
+                y: 0;
+                width: parent.width;
+                height: parent.height - footer.height;
+                content-width: self.visible-width;
+                content-height: root.content-height;
+
+                body := VerticalLayout {
+                    width: scroll.visible-width;
+                    padding: Dialog.padding;
+                    padding-top: Dialog.padding-top;
+                    spacing: 16px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        DialogTitle {
+                            text: InfoEdit.editing ? @tr("Правка тегов") : @tr("О треке");
+                        }
+
+                        if root.info.can-edit && !InfoEdit.editing: VerticalLayout {
+                            alignment: center;
+
+                            TextButton {
+                                text: @tr("Изменить");
+                                clicked => {
+                                    InfoEdit.start();
+                                }
+                            }
+                        }
+
+                        CloseButton {
+                            clicked => {
+                                root.close-panel();
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+
+                        Rectangle {
+                            width: 240px;
+                            height: 240px;
+                            border-radius: 10px;
+                            clip: true;
+                            background: Theme.ink(#2a2a32);
+
+                            if InfoEdit.editing ? InfoEdit.has-cover : root.info.has-cover: Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: InfoEdit.editing ? InfoEdit.cover : root.info.cover;
+                                image-fit: ImageFit.cover;
+                            }
+
+                            // Заглушка с нотой, пока обложка читается или если её нет.
+                            if !(InfoEdit.editing ? InfoEdit.has-cover : root.info.has-cover): Path {
+                                width: 64px;
+                                height: 64px;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                commands: Icons.note;
+                                fill: Theme.ink(#4a4a55);
+                            }
+                        }
+                    }
+
+                    if InfoEdit.editing: HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+
+                        TextButton {
+                            text: InfoEdit.picking-cover ? @tr("Выбор…") : InfoEdit.has-cover ? @tr("Заменить обложку…") : @tr("Добавить обложку…");
+                            enabled: !InfoEdit.picking-cover && !InfoEdit.saving;
+                            clicked => {
+                                InfoEdit.pick-cover();
+                            }
+                        }
+
+                        if InfoEdit.has-cover: TextButton {
+                            text: @tr("Убрать");
+                            enabled: !InfoEdit.saving;
+                            clicked => {
+                                InfoEdit.remove-cover();
+                            }
+                        }
+                    }
+
+                    if !InfoEdit.editing: VerticalLayout {
+                        spacing: 4px;
+
+                        Text {
+                            text: root.info.title;
+                            font-size: 18px * Theme.font-scale;
+                            font-weight: 600;
+                            color: Theme.ink(#f0f0f4);
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+
+                        if root.info.artist-parts.length > 0: LinkLine {
+                            parts: root.info.artist-parts;
+                            font-size: 14px * Theme.font-scale;
+                            text-color: Theme.ink(#b4b4be);
+                            alignment: center;
+                            clicked(name) => {
+                                root.artist-link(name);
+                            }
+                        }
+
+                        if root.info.album != "": LinkLine {
+                            parts: [{ text: root.info.album, link: true, gap: false }];
+                            font-size: 13px * Theme.font-scale;
+                            text-color: Theme.ink(#85858f);
+                            alignment: center;
+                            clicked(album) => {
+                                root.album-link(album);
+                            }
+                        }
+
+                        if root.info.duration != "": Text {
+                            text: root.info.duration;
+                            font-size: 13px * Theme.font-scale;
+                            color: Theme.ink(#6e6e78);
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    if InfoEdit.editing: VerticalLayout {
+                        spacing: 8px;
+
+                        Text {
+                            text: InfoEdit.kind == "" ? @tr("Теги") : @tr("Теги · {}", InfoEdit.kind);
+                            font-size: 14px * Theme.font-scale;
+                            font-weight: 600;
+                            color: Theme.ink(#e6e6ea);
+                        }
+
+                        if InfoEdit.rows.length == 0: Text {
+                            text: @tr("Полей нет. Добавьте их из списка ниже.");
+                            font-size: 12px * Theme.font-scale;
+                            color: Theme.ink(#7a7a84);
+                        }
+
+                        for row[index] in InfoEdit.rows: EditField {
+                            field: row;
+                            enabled: !InfoEdit.saving;
+                            value-edited(text) => {
+                                InfoEdit.value-edited(index, text);
+                            }
+                            name-edited(text) => {
+                                InfoEdit.name-edited(index, text);
+                            }
+                            remove => {
+                                InfoEdit.remove-field(index);
+                            }
+                        }
+
+                        if InfoEdit.addable.length > 1: ComboBox {
+                            model: InfoEdit.addable;
+                            current-index: 0;
+                            enabled: !InfoEdit.saving;
+                            selected => {
+                                if self.current-index > 0 {
+                                    InfoEdit.add-field(self.current-index - 1);
+                                    // Список снова показывает подпись: следующее поле выбирается так же.
+                                    self.current-index = 0;
+                                }
+                            }
+                        }
+                    }
+
+                    if !InfoEdit.editing: VerticalLayout {
+                        spacing: 4px;
+
+                        TagsTitle {
+                            summary: root.info.loading ? @tr("читаются…")
+                                : root.info.error != "" ? @tr("не прочитаны")
+                                : root.info.tags-kind == "" ? @tr("в файле нет")
+                                : "\{root.info.tags-kind} · \{root.info.tags.length}";
+                        }
+
+                        if root.info.error != "": Text {
+                            text: root.info.error;
+                            font-size: 12px * Theme.font-scale;
+                            color: Theme.ink(#e07070);
+                            wrap: word-wrap;
+                        }
+
+                        VerticalLayout {
+                            padding-top: 4px;
+                            spacing: 8px;
+
+                            for tag in root.info.tags: HorizontalLayout {
+                                spacing: 12px;
+
+                                Text {
+                                    width: 150px;
+                                    text: tag.name;
+                                    font-size: 12px * Theme.font-scale;
+                                    color: Theme.ink(#85858f);
+                                    wrap: word-wrap;
+                                }
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: tag.value;
+                                    font-size: 12px * Theme.font-scale;
+                                    color: Theme.ink(#e6e6ea);
+                                    wrap: tag.long-word ? TextWrap.char-wrap : TextWrap.word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Кнопки правки, всегда видны внизу окна.
+            footer := Rectangle {
+                y: parent.height - self.height;
+                height: InfoEdit.editing ? footer-body.preferred-height : 0px;
+                visible: InfoEdit.editing;
+                background: Theme.ink(#1e1e24);
+
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: Theme.ink(#2e2e36);
+                }
+
+                footer-body := VerticalLayout {
+                    padding: 16px;
+                    padding-left: Dialog.padding;
+                    padding-right: Dialog.padding;
+                    spacing: 10px;
+
+                    if InfoEdit.error != "": Text {
+                        text: InfoEdit.error;
+                        font-size: 12px * Theme.font-scale;
+                        color: Theme.ink(#e07070);
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+
+                        TextButton {
+                            text: @tr("Отмена");
+                            enabled: !InfoEdit.saving;
+                            clicked => {
+                                InfoEdit.cancel();
+                            }
+                        }
+
+                        TextButton {
+                            text: InfoEdit.saving ? @tr("Сохраняю…") : @tr("Сохранить");
+                            primary: true;
+                            accent: root.accent;
+                            dark-text: root.accent-dark-text;
+                            enabled: !InfoEdit.saving;
+                            clicked => {
+                                InfoEdit.save();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

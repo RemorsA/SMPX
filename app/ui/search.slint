@@ -1,0 +1,1227 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { LineIcon, LineIcons } from "top-bar.slint";
+import { CloseButton, Dialog, DialogCard, DialogTitle, Inset } from "widgets.slint";
+import { NewPlaylistRow, PlaylistRow } from "dialogs.slint";
+import { Theme } from "theme.slint";
+
+// Окно поиска: вкладка «История» - запросы (всё, по чему искали: текст по Enter, выбор
+// во «Вкладках», подборки, плейлисты, ссылки), «Вкладки» - каталог библиотеки: исполнители,
+// альбомы, жанры, годы; «Плейлисты» и подборки - избранное, самые прослушиваемые, недавно
+// добавленные и воспроизводимые. Текст в поле сужает любую вкладку. Заполняет Rust.
+
+import { CatalogKind } from "dialogs.slint";
+export { CatalogKind }
+
+// Вкладка окна поиска. «История» всегда первая, порядок остальных - в настройках.
+export enum SearchTabKind { history, catalog, playlists, favorites, most-played, recently-added, recently-played }
+
+// Вкладка в настройках: какая и показана ли в окне поиска.
+export struct SearchTabSetting {
+    kind: SearchTabKind,
+    shown: bool,
+}
+
+export global SearchTabs {
+    public pure function label(kind: SearchTabKind) -> string {
+        if kind == SearchTabKind.history {
+            return @tr("История");
+        }
+        if kind == SearchTabKind.catalog {
+            return @tr("Вкладки");
+        }
+        if kind == SearchTabKind.playlists {
+            return @tr("Плейлисты");
+        }
+        if kind == SearchTabKind.favorites {
+            return @tr("Избранное");
+        }
+        if kind == SearchTabKind.most-played {
+            return @tr("Самые прослушиваемые");
+        }
+        if kind == SearchTabKind.recently-added {
+            return @tr("Недавно добавленные");
+        }
+        return @tr("Недавно воспроизводимые");
+    }
+}
+
+// Трек на вкладке подборки: название, исполнитель, справа - сколько раз слушали, когда
+// добавлен или когда играл.
+export struct TabTrack {
+    title: string,
+    artist: string,
+    detail: string,
+}
+
+// Запрос в истории: текст и область («Исполнитель»), если искали по полю; пусто - по тексту.
+export struct HistoryEntry {
+    text: string,
+    scope: string,
+}
+
+// Строка каталога: значение, под ним пояснение (у альбома - исполнитель), справа число треков.
+export struct CatalogRow {
+    value: string,
+    detail: string,
+    count: string,
+}
+
+// Вкладка окна: текст с полосой акцента снизу у выбранной.
+component PanelTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <color> accent;
+    callback clicked();
+
+    height: 44px;
+    min-width: label.preferred-width + 24px;
+
+    label := Text {
+        text: root.text;
+        font-size: 14px * Theme.font-scale;
+        font-weight: root.selected ? 600 : 400;
+        color: root.selected ? Theme.ink(#f0f0f4) : area.has-hover ? Theme.ink(#d0d0d8) : Theme.ink(#8a8a94);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 2px;
+        width: label.preferred-width;
+        height: 2px;
+        border-radius: 1px;
+        background: root.selected ? root.accent : transparent;
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Раздел каталога: пилюля «Исполнители», «Альбомы»...
+component KindChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <color> accent;
+    callback clicked();
+
+    height: 30px;
+    width: label.preferred-width + 24px;
+    border-radius: 15px;
+    background: root.selected ? root.accent.transparentize(80%) : area.has-hover ? Theme.ink(#2a2a32) : Theme.ink(#222229);
+    border-width: 1px;
+    border-color: root.selected ? root.accent.transparentize(40%) : Theme.ink(#2e2e36);
+
+    label := Text {
+        text: root.text;
+        font-size: 12px * Theme.font-scale;
+        font-weight: root.selected ? 600 : 400;
+        color: root.selected ? root.accent.mix(Theme.ink(#ffffff), 0.45) : Theme.ink(#b4b4bc);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Строка «Найти «текст»»: то же, что Enter в поле.
+component SearchRow inherits Rectangle {
+    in property <string> text;
+    in property <color> accent;
+    callback clicked();
+
+    height: 40px;
+    border-radius: 8px;
+    background: area.has-hover ? Theme.ink(#26262d) : transparent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+
+            LineIcon {
+                width: 18px;
+                height: 18px;
+                icon: LineIcons.search;
+                color: root.accent.mix(Theme.ink(#ffffff), 0.6);
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: @tr("Найти «{}»", root.text);
+            font-size: 14px * Theme.font-scale;
+            color: Theme.ink(#f0f0f4);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            text: "Enter";
+            font-size: 11px * Theme.font-scale;
+            color: Theme.ink(#6e6e78);
+            vertical-alignment: center;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Запрос из истории: часы, область («Исполнитель», если искали по полю), текст,
+// крестик «убрать из истории».
+component HistoryItem inherits Rectangle {
+    in property <HistoryEntry> entry;
+    in property <color> accent;
+    callback clicked();
+    callback remove();
+
+    height: 40px;
+    border-radius: 8px;
+    background: area.has-hover || remove-area.has-hover ? Theme.ink(#26262d) : transparent;
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 6px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+
+            LineIcon {
+                width: 18px;
+                height: 18px;
+                icon: LineIcons.history;
+                color: Theme.ink(#6e6e78);
+            }
+        }
+
+        if root.entry.scope != "": VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                height: 22px;
+                width: scope-label.preferred-width + 14px;
+                border-radius: 6px;
+                background: root.accent.transparentize(80%);
+
+                scope-label := Text {
+                    text: root.entry.scope;
+                    font-size: 11px * Theme.font-scale;
+                    font-weight: 600;
+                    color: root.accent.mix(Theme.ink(#ffffff), 0.45);
+                }
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.entry.text;
+            font-size: 14px * Theme.font-scale;
+            color: Theme.ink(#e0e0e6);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 6px;
+                background: remove-area.has-hover ? Theme.ink(#34343c) : transparent;
+
+                LineIcon {
+                    width: 14px;
+                    height: 14px;
+                    icon: LineIcons.close;
+                    color: remove-area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#6e6e78);
+                }
+
+                remove-area := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.remove();
+                    }
+                }
+
+                Tooltip {
+                    text: @markdown("\{@tr("Убрать из истории")}");
+                }
+            }
+        }
+    }
+}
+
+// Строка каталога.
+component CatalogItem inherits Rectangle {
+    in property <CatalogRow> entry;
+    callback clicked();
+
+    height: root.entry.detail == "" ? 40px : 52px;
+    border-radius: 8px;
+    background: area.has-hover ? Theme.ink(#26262d) : transparent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.entry.value;
+                font-size: 14px * Theme.font-scale;
+                color: Theme.ink(#e6e6ea);
+                overflow: elide;
+            }
+
+            if root.entry.detail != "": Text {
+                text: root.entry.detail;
+                font-size: 12px * Theme.font-scale;
+                color: Theme.ink(#7a7a84);
+                overflow: elide;
+            }
+        }
+
+        Text {
+            text: root.entry.count;
+            font-size: 12px * Theme.font-scale;
+            color: Theme.ink(#6e6e78);
+            vertical-alignment: center;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Трек подборки.
+component TabTrackItem inherits Rectangle {
+    in property <TabTrack> entry;
+    callback clicked();
+
+    height: 52px;
+    border-radius: 8px;
+    background: area.has-hover ? Theme.ink(#26262d) : transparent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.entry.title;
+                font-size: 14px * Theme.font-scale;
+                color: Theme.ink(#e6e6ea);
+                overflow: elide;
+            }
+
+            if root.entry.artist != "": Text {
+                text: root.entry.artist;
+                font-size: 12px * Theme.font-scale;
+                color: Theme.ink(#7a7a84);
+                overflow: elide;
+            }
+        }
+
+        Text {
+            text: root.entry.detail;
+            font-size: 12px * Theme.font-scale;
+            color: Theme.ink(#6e6e78);
+            vertical-alignment: center;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Плейлист на вкладке: название, число треков, крестик «удалить плейлист».
+component PlaylistItem inherits Rectangle {
+    in property <PlaylistRow> entry;
+    callback clicked();
+    callback remove();
+
+    height: 44px;
+    border-radius: 8px;
+    background: area.has-hover || remove-area.has-hover ? Theme.ink(#26262d) : transparent;
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 6px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+
+            LineIcon {
+                width: 18px;
+                height: 18px;
+                icon: LineIcons.playlist-add;
+                color: Theme.ink(#6e6e78);
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.entry.name;
+            font-size: 14px * Theme.font-scale;
+            color: Theme.ink(#e0e0e6);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.entry.count;
+            font-size: 12px * Theme.font-scale;
+            color: Theme.ink(#6e6e78);
+            vertical-alignment: center;
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 6px;
+                background: remove-area.has-hover ? Theme.ink(#34343c) : transparent;
+
+                LineIcon {
+                    width: 16px;
+                    height: 16px;
+                    icon: LineIcons.trash;
+                    color: remove-area.has-hover ? Theme.ink(#ff9a9a) : Theme.ink(#6e6e78);
+                }
+
+                remove-area := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.remove();
+                    }
+                }
+
+                Tooltip {
+                    text: @markdown("\{@tr("Удалить плейлист")}");
+                }
+            }
+        }
+    }
+}
+
+// Пустая вкладка: подсказка по центру.
+component EmptyNote inherits Text {
+    font-size: 13px * Theme.font-scale;
+    color: Theme.ink(#7a7a84);
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    wrap: word-wrap;
+}
+
+// «Очистить историю»: плавающая кнопка в левом нижнем углу окна поиска на вкладке «История»,
+// над списком, с тенью.
+component ClearHistoryButton inherits Rectangle {
+    callback clicked();
+
+    height: 36px;
+    width: content.preferred-width + 2 * 14px;
+    border-radius: self.height / 2;
+    background: area.pressed ? Theme.ink(#24242b) : area.has-hover ? Theme.ink(#34343c) : Theme.ink(#2a2a32);
+    border-width: 1px;
+    border-color: Theme.ink(#3a3a44);
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: Theme.ink(#00000070);
+
+    content := HorizontalLayout {
+        x: 14px;
+        width: self.preferred-width;
+        spacing: 8px;
+
+        VerticalLayout {
+            alignment: center;
+
+            LineIcon {
+                width: 16px;
+                height: 16px;
+                icon: LineIcons.trash;
+                color: Theme.ink(#c4c4cc);
+            }
+        }
+
+        Text {
+            text: @tr("Очистить историю");
+            font-size: 13px * Theme.font-scale;
+            color: Theme.ink(#e6e6ea);
+            vertical-alignment: center;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Поле ввода в окне поиска: лупа, текст, крестик «стереть».
+component SearchInput inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <color> accent;
+    callback edited(string);
+    callback accepted(string);
+    // Клавиши до поля: стрелки, Enter на строке списка, Ctrl+Tab. true - обработана.
+    callback key(KeyEvent) -> bool;
+
+    // В поле и выделить текст: набор сразу заменяет его.
+    public function focus-input() {
+        input.focus();
+        input.select-all();
+    }
+
+    height: 44px;
+    border-radius: 10px;
+    background: Theme.ink(#24242b);
+    border-width: 1px;
+    border-color: input.has-focus ? root.accent.transparentize(40%) : Theme.ink(#2c2c34);
+
+    // Щелчок по лупе или краю поля - тоже в поле.
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            input.focus();
+        }
+    }
+
+    LineIcon {
+        x: 12px;
+        icon: LineIcons.search;
+        color: Theme.ink(#a8a8b2);
+    }
+
+    Text {
+        x: input.x;
+        width: input.width;
+        text: @tr("Название, исполнитель, альбом, жанр, год");
+        font-size: 14px * Theme.font-scale;
+        color: Theme.ink(#6e6e78);
+        overflow: elide;
+        visible: input.text == "";
+    }
+
+    input := TextInput {
+        x: 42px;
+        width: parent.width - self.x - (root.text == "" ? 12px : 40px);
+        height: parent.height;
+        font-size: 14px * Theme.font-scale;
+        color: Theme.ink(#e6e6ea);
+        vertical-alignment: center;
+        single-line: true;
+        selection-background-color: root.accent.transparentize(50%);
+        selection-foreground-color: Theme.ink(#ffffff);
+        key-pressed(event) => {
+            if root.key(event) {
+                return accept;
+            }
+            return reject;
+        }
+        edited => {
+            root.edited(self.text);
+        }
+        accepted => {
+            root.accepted(self.text);
+        }
+    }
+
+    if root.text != "": Rectangle {
+        x: parent.width - self.width - 8px;
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        background: clear-area.has-hover ? Theme.ink(#34343c) : transparent;
+
+        LineIcon {
+            width: 14px;
+            height: 14px;
+            icon: LineIcons.close;
+            color: clear-area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#8a8a94);
+        }
+
+        clear-area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                input.text = "";
+                root.edited("");
+                input.focus();
+            }
+        }
+    }
+}
+
+// Окно поиска поверх главного, как настройки: шапка, под ней поле, ниже вкладки. Закрывается
+// крестиком, Esc или щелчком мимо. Enter ищет текст, выбор в истории, каталоге, подборке
+// или плейлистах - сразу тот запрос; окно закрывает Rust, когда запрос применён.
+export component SearchPanel inherits Rectangle {
+    // Что набрано в поле: сужает вкладки, на «Истории» сверху строка «Найти «...»».
+    in-out property <string> text;
+    in property <[HistoryEntry]> history;
+    // В истории есть запросы (список `history` бывает сужен текстом в поле).
+    in property <bool> has-history;
+    // Поверх открыто подтверждение; закрылось - фокус снова в поле.
+    in property <bool> covered;
+    in property <[CatalogRow]> catalog;
+    in property <[TabTrack]> tab-tracks;
+    in property <[PlaylistRow]> playlists;
+    // Открытая вкладка и порядок вкладок после «Истории».
+    in-out property <SearchTabKind> tab;
+    in property <[SearchTabKind]> tabs;
+    in-out property <CatalogKind> kind;
+    // Новый плейлист на вкладке «Плейлисты».
+    in-out property <bool> new-playlist-open;
+    in-out property <string> new-playlist-name;
+    in property <string> new-playlist-error;
+    in property <color> accent: #ffffff;
+    in property <bool> accent-dark-text: true;
+    callback close();
+    callback edited(string);
+    callback search(string);
+    callback pick-history(int);
+    callback remove-history(int);
+    callback clear-history();
+    callback pick-catalog(CatalogKind, string);
+    callback kind-changed(CatalogKind);
+    callback tab-changed(SearchTabKind);
+    callback pick-tab-track(int);
+    callback open-playlist(int);
+    callback delete-playlist(int);
+    callback create-playlist(string);
+    // Ctrl+Tab и Ctrl+Shift+Tab: соседняя вкладка (1 - следующая, -1 - предыдущая), по кругу.
+    callback step-tab(int);
+
+    // Строка открытой вкладки под клавишами ↑/↓, фокус остаётся в поле; -1 - ни одной,
+    // тогда Enter ищет набранный текст.
+    property <int> cursor: -1;
+    // На «Истории» с запросами в левом нижнем углу плавает «Очистить историю»; под последней
+    // строкой списка столько места, чтобы её можно было поднять над кнопкой.
+    property <bool> show-clear: root.tab == SearchTabKind.history && root.has-history;
+    property <length> clear-room: root.show-clear ? 36px + 2 * 16px : 0px;
+    property <int> rows: root.tab == SearchTabKind.history ? root.history.length
+        : root.tab == SearchTabKind.catalog ? root.catalog.length
+        : root.tab == SearchTabKind.playlists ? root.playlists.length
+        : root.collection-tab ? root.tab-tracks.length : 0;
+
+    changed tab => {
+        root.cursor = -1;
+    }
+    changed text => {
+        root.cursor = -1;
+    }
+
+    function pick-row(row: int) {
+        if root.tab == SearchTabKind.history {
+            root.pick-history(row);
+        } else if root.tab == SearchTabKind.catalog {
+            root.pick-catalog(root.kind, root.catalog[row].value);
+        } else if root.tab == SearchTabKind.playlists {
+            root.open-playlist(row);
+        } else if root.collection-tab {
+            root.pick-tab-track(row);
+        }
+    }
+
+    function key(event: KeyEvent) -> bool {
+        let ctrl = event.modifiers.control;
+        if ctrl && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift) || event.text == Key.PageUp) {
+            root.step-tab(-1);
+            return true;
+        }
+        if ctrl && (event.text == Key.Tab || event.text == Key.PageDown) {
+            root.step-tab(1);
+            return true;
+        }
+        if ctrl || event.modifiers.alt {
+            return false;
+        }
+        if event.text == Key.DownArrow {
+            root.cursor = min(root.rows - 1, root.cursor + 1);
+            return true;
+        }
+        if event.text == Key.UpArrow {
+            root.cursor = max(-1, root.cursor - 1);
+            return true;
+        }
+        if event.text == Key.PageDown && root.rows > 0 {
+            root.cursor = min(root.rows - 1, root.cursor + 8);
+            return true;
+        }
+        if event.text == Key.PageUp && root.cursor >= 0 {
+            root.cursor = max(0, root.cursor - 8);
+            return true;
+        }
+        if event.text == Key.Return && root.cursor >= 0 && root.cursor < root.rows {
+            root.pick-row(root.cursor);
+            return true;
+        }
+        // Shift+Delete - убрать запрос из истории.
+        if event.text == Key.Delete && event.modifiers.shift && root.tab == SearchTabKind.history && root.cursor >= 0 {
+            root.remove-history(root.cursor);
+            root.cursor = min(root.cursor, root.history.length - 2);
+            return true;
+        }
+        return false;
+    }
+
+    property <[{kind: CatalogKind, label: string}]> kinds: [
+        { kind: CatalogKind.artist, label: @tr("Исполнители") },
+        { kind: CatalogKind.album, label: @tr("Альбомы") },
+        { kind: CatalogKind.genre, label: @tr("Жанры") },
+        { kind: CatalogKind.year, label: @tr("Годы") },
+    ];
+    // Вкладки подборок: список треков.
+    property <bool> collection-tab: root.tab == SearchTabKind.favorites || root.tab == SearchTabKind.most-played
+        || root.tab == SearchTabKind.recently-added || root.tab == SearchTabKind.recently-played;
+
+    function select-tab(kind: SearchTabKind) {
+        root.tab = kind;
+        root.tab-changed(kind);
+    }
+
+    // Вкладка обрезана краем строки - строка сдвигается, чтобы она была видна целиком.
+    // `left` - её место в строке вкладок, у которой поле 12 px слева.
+    function reveal-tab(left: length, width: length) {
+        if left + 12px + tab-strip.content-x < 0 {
+            tab-strip.content-x = -left;
+        } else if left + 12px + width + tab-strip.content-x > tab-strip.visible-width {
+            tab-strip.content-x = max(tab-strip.visible-width - tab-strip.content-width, tab-strip.visible-width - left - width - 24px);
+        }
+    }
+
+    pure function collection-empty() -> string {
+        if root.text != "" {
+            return @tr("Ничего не нашлось.");
+        }
+        if root.tab == SearchTabKind.favorites {
+            return @tr("В избранном пусто. Добавить трек - пункт «В избранное» в меню трека.");
+        }
+        if root.tab == SearchTabKind.recently-added {
+            return @tr("В библиотеке пусто.");
+        }
+        return @tr("Здесь появятся прослушанные треки: трек засчитывается, когда прозвучала половина или 4 минуты.");
+    }
+
+    background: Dialog.backdrop;
+
+    // Фокус при открытии: в поле, текст выделен - набор заменяет его. На Android фокус в поле
+    // показывает клавиатуру, поэтому туда - только с пустым полем; с применённым запросом окно
+    // открывается без клавиатуры, она появится от касания поля (попросил пользователь 28.12.2026).
+    function focus-start() {
+        if Theme.android && root.text != "" {
+            keys.focus();
+        } else {
+            field.focus-input();
+        }
+    }
+
+    init => {
+        root.focus-start();
+    }
+    changed covered => {
+        if !self.covered {
+            root.focus-start();
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if Theme.close-key(event) {
+                root.close();
+                return accept;
+            }
+            if root.key(event) {
+                return accept;
+            }
+            return reject;
+        }
+
+        // Щелчок по затемнению мимо окна.
+        TouchArea {
+            // Колесо над затемнением не листает то, что под окном.
+            scroll-event(event) => {
+                return accept;
+            }
+            clicked => {
+                root.close();
+            }
+        }
+
+        DialogCard {
+            width: min(Dialog.card-width, root.width - 2 * Dialog.side-margin);
+            // Во всю высоту окна без полей: списку вкладки - всё, что осталось, не влез - прокрутка.
+            height: root.height - 2 * Dialog.edge-margin;
+
+            VerticalLayout {
+                VerticalLayout {
+                    padding: Dialog.padding;
+                    padding-top: Dialog.padding-top;
+                    padding-bottom: 6px;
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        DialogTitle {
+                            text: @tr("Поиск");
+                        }
+
+                        CloseButton {
+                            clicked => {
+                                root.close();
+                            }
+                        }
+                    }
+
+                    field := SearchInput {
+                        text <=> root.text;
+                        accent: root.accent;
+                        key(event) => {
+                            return root.key(event);
+                        }
+                        edited(text) => {
+                            root.edited(text);
+                        }
+                        accepted(text) => {
+                            root.search(text);
+                        }
+                    }
+                }
+
+                // Вкладки в строку; не помещаются - под ними полоса прокрутки, строка листается
+                // вбок полосой, тачпадом или колесом.
+                tab-strip := ScrollView {
+                    property <bool> overflows: strip.preferred-width + 24px > self.width;
+
+                    // Полоса стиля - 14 px поверх низа: строка вытягивается на её высоту.
+                    height: self.overflows ? 44px + 14px : 44px;
+                    vertical-stretch: 0;
+                    content-width: max(self.visible-width, strip.preferred-width + 24px);
+                    content-height: self.visible-height;
+                    vertical-scrollbar-policy: always-off;
+                    horizontal-scrollbar-policy: as-needed;
+
+                    // Под вкладками: колесо мыши листает строку вбок.
+                    TouchArea {
+                        width: tab-strip.content-width;
+                        height: tab-strip.visible-height;
+                        scroll-event(event) => {
+                            if event.delta-y == 0 || !tab-strip.overflows {
+                                return reject;
+                            }
+                            tab-strip.content-x = max(tab-strip.visible-width - tab-strip.content-width,
+                                min(0px, tab-strip.content-x + event.delta-y));
+                            return accept;
+                        }
+                    }
+
+                    strip := HorizontalLayout {
+                        x: 12px;
+                        height: 44px;
+                        spacing: 4px;
+                        alignment: start;
+
+                        PanelTab {
+                            text: SearchTabs.label(SearchTabKind.history);
+                            selected: root.tab == SearchTabKind.history;
+                            // По кругу с последней вкладки на первую строка тоже едет к началу.
+                            changed selected => {
+                                if self.selected {
+                                    root.reveal-tab(self.x, self.width);
+                                }
+                            }
+                            accent: root.accent;
+                            clicked => {
+                                root.select-tab(SearchTabKind.history);
+                            }
+                        }
+
+                        for kind in root.tabs: PanelTab {
+                            text: SearchTabs.label(kind);
+                            selected: root.tab == kind;
+                            // Вкладку выбрали клавишами или окно открылось на ней - строка
+                            // сдвигается к ней.
+                            changed selected => {
+                                if self.selected {
+                                    root.reveal-tab(self.x, self.width);
+                                }
+                            }
+                            init => {
+                                if self.selected {
+                                    root.reveal-tab(self.x, self.width);
+                                }
+                            }
+                            accent: root.accent;
+                            clicked => {
+                                root.select-tab(kind);
+                                root.reveal-tab(self.x, self.width);
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.ink(#2c2c34);
+                }
+
+                // Строки списков - с полями 12 px внутри, текст встаёт вровень с заголовком.
+                if root.tab == SearchTabKind.history: VerticalLayout {
+                    vertical-stretch: 1;
+                    padding: 6px;
+                    spacing: 2px;
+
+                    if root.text != "": Inset {
+                        SearchRow {
+                            text: root.text;
+                            accent: root.accent;
+                            clicked => {
+                                root.search(root.text);
+                            }
+                        }
+                    }
+
+                    if root.history.length == 0: Inset {
+                        vertical-stretch: 1;
+
+                        EmptyNote {
+                            vertical-stretch: 1;
+                            text: root.text == ""
+                                ? @tr("Здесь будут ваши запросы: наберите текст и нажмите Enter или выберите что-нибудь на других вкладках.")
+                                : @tr("В истории такого нет.");
+                        }
+                    }
+
+                    if root.history.length > 0: history-list := ListView {
+                        vertical-stretch: 1;
+
+                        // Строка под рамкой - в видимой части; последняя - над кнопкой «Очистить».
+                        property <int> cursor-row: root.cursor;
+                        property <length> row-height: 40px;
+                        changed cursor-row => {
+                            if self.cursor-row < 0 {
+                                return;
+                            }
+                            let bottom = (self.cursor-row + 1) * self.row-height
+                                + (self.cursor-row == root.history.length - 1 ? root.clear-room : 0px);
+                            if self.cursor-row * self.row-height + self.content-y < 0 {
+                                self.content-y = -self.cursor-row * self.row-height;
+                            } else if bottom + self.content-y > self.visible-height {
+                                self.content-y = self.visible-height - bottom;
+                            }
+                        }
+
+                        // Список во всю ширину карточки: полоса прокрутки - у её края, строки - с полями.
+                        // Под последней строкой - место, чтобы её можно было прокрутить выше
+                        // плавающей кнопки «Очистить историю».
+                        for entry[index] in root.history: Rectangle {
+                            height: history-row.height + (index == root.history.length - 1 ? root.clear-room : 0px);
+
+                            history-row := HistoryItem {
+                                x: Dialog.list-inset;
+                                y: 0px;
+                                width: parent.width - 2 * Dialog.list-inset;
+                                entry: entry;
+                                accent: root.accent;
+                                clicked => {
+                                    root.pick-history(index);
+                                }
+                                remove => {
+                                    root.remove-history(index);
+                                }
+                            }
+
+                            // Рамка строки под клавишами ↑/↓.
+                            if index == root.cursor: Rectangle {
+                                x: history-row.x;
+                                y: history-row.y;
+                                width: history-row.width;
+                                height: history-row.height;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.ink(#55555e);
+                                background: Theme.ink(#ffffff08);
+                            }
+                        }
+                    }
+                }
+
+                if root.tab == SearchTabKind.catalog: VerticalLayout {
+                    vertical-stretch: 1;
+                    padding: 6px;
+                    padding-top: 10px;
+                    spacing: 6px;
+
+                    // Разделы каталога; в узком окне их можно прокрутить вбок.
+                    Flickable {
+                        height: 30px;
+                        content-width: chips.preferred-width + 2 * Dialog.padding;
+
+                        chips := HorizontalLayout {
+                            x: Dialog.padding;
+                            spacing: 6px;
+                            alignment: start;
+
+                            for item in root.kinds: KindChip {
+                                text: item.label;
+                                selected: root.kind == item.kind;
+                                accent: root.accent;
+                                clicked => {
+                                    root.kind = item.kind;
+                                    root.kind-changed(item.kind);
+                                }
+                            }
+                        }
+                    }
+
+                    if root.catalog.length == 0: Inset {
+                        vertical-stretch: 1;
+
+                        EmptyNote {
+                            vertical-stretch: 1;
+                            text: root.text == "" ? @tr("В библиотеке пусто.") : @tr("Ничего не нашлось.");
+                        }
+                    }
+
+                    if root.catalog.length > 0: catalog-list := ListView {
+                        vertical-stretch: 1;
+
+                        // Строка под рамкой - в видимой части.
+                        property <int> cursor-row: root.cursor;
+                        property <length> row-height: self.content-height / max(1, root.catalog.length);
+                        changed cursor-row => {
+                            if self.cursor-row < 0 {
+                                return;
+                            }
+                            if self.cursor-row * self.row-height + self.content-y < 0 {
+                                self.content-y = -self.cursor-row * self.row-height;
+                            } else if (self.cursor-row + 1) * self.row-height + self.content-y > self.visible-height {
+                                self.content-y = self.visible-height - (self.cursor-row + 1) * self.row-height;
+                            }
+                        }
+
+                        // Список во всю ширину карточки: полоса прокрутки - у её края, строки - с полями.
+                        for item[index] in root.catalog: Rectangle {
+                            height: catalog-row.height;
+
+                            catalog-row := CatalogItem {
+                                x: Dialog.list-inset;
+                                width: parent.width - 2 * Dialog.list-inset;
+                                entry: item;
+                                clicked => {
+                                    root.pick-catalog(root.kind, item.value);
+                                }
+                            }
+
+                            // Рамка строки под клавишами ↑/↓.
+                            if index == root.cursor: Rectangle {
+                                x: catalog-row.x;
+                                width: catalog-row.width;
+                                height: catalog-row.height;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.ink(#55555e);
+                                background: Theme.ink(#ffffff08);
+                            }
+                        }
+                    }
+                }
+
+                if root.tab == SearchTabKind.playlists: VerticalLayout {
+                    vertical-stretch: 1;
+                    padding: 6px;
+                    spacing: 2px;
+
+                    Inset {
+                        NewPlaylistRow {
+                            editing <=> root.new-playlist-open;
+                            name <=> root.new-playlist-name;
+                            error: root.new-playlist-error;
+                            accent: root.accent;
+                            dark-text: root.accent-dark-text;
+                            create(name) => {
+                                root.create-playlist(name);
+                            }
+                        }
+                    }
+
+                    if root.playlists.length == 0: Inset {
+                        vertical-stretch: 1;
+
+                        EmptyNote {
+                            vertical-stretch: 1;
+                            text: root.text == ""
+                                ? @tr("Плейлистов пока нет. Добавить трек в плейлист - пункт «Добавить в плейлист» в меню трека.")
+                                : @tr("Ничего не нашлось.");
+                        }
+                    }
+
+                    if root.playlists.length > 0: playlists-list := ListView {
+                        vertical-stretch: 1;
+
+                        // Строка под рамкой - в видимой части.
+                        property <int> cursor-row: root.cursor;
+                        property <length> row-height: 44px;
+                        changed cursor-row => {
+                            if self.cursor-row < 0 {
+                                return;
+                            }
+                            if self.cursor-row * self.row-height + self.content-y < 0 {
+                                self.content-y = -self.cursor-row * self.row-height;
+                            } else if (self.cursor-row + 1) * self.row-height + self.content-y > self.visible-height {
+                                self.content-y = self.visible-height - (self.cursor-row + 1) * self.row-height;
+                            }
+                        }
+
+                        // Список во всю ширину карточки: полоса прокрутки - у её края, строки - с полями.
+                        for entry[index] in root.playlists: Rectangle {
+                            height: playlists-row.height;
+
+                            playlists-row := PlaylistItem {
+                                x: Dialog.list-inset;
+                                width: parent.width - 2 * Dialog.list-inset;
+                                entry: entry;
+                                clicked => {
+                                    root.open-playlist(index);
+                                }
+                                remove => {
+                                    root.delete-playlist(index);
+                                }
+                            }
+
+                            // Рамка строки под клавишами ↑/↓.
+                            if index == root.cursor: Rectangle {
+                                x: playlists-row.x;
+                                width: playlists-row.width;
+                                height: playlists-row.height;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.ink(#55555e);
+                                background: Theme.ink(#ffffff08);
+                            }
+                        }
+                    }
+                }
+
+                if root.collection-tab: VerticalLayout {
+                    vertical-stretch: 1;
+                    padding: 6px;
+
+                    if root.tab-tracks.length == 0: Inset {
+                        vertical-stretch: 1;
+
+                        EmptyNote {
+                            vertical-stretch: 1;
+                            text: root.collection-empty();
+                        }
+                    }
+
+                    if root.tab-tracks.length > 0: tracks-list := ListView {
+                        vertical-stretch: 1;
+
+                        // Строка под рамкой - в видимой части.
+                        property <int> cursor-row: root.cursor;
+                        property <length> row-height: 52px;
+                        changed cursor-row => {
+                            if self.cursor-row < 0 {
+                                return;
+                            }
+                            if self.cursor-row * self.row-height + self.content-y < 0 {
+                                self.content-y = -self.cursor-row * self.row-height;
+                            } else if (self.cursor-row + 1) * self.row-height + self.content-y > self.visible-height {
+                                self.content-y = self.visible-height - (self.cursor-row + 1) * self.row-height;
+                            }
+                        }
+
+                        // Список во всю ширину карточки: полоса прокрутки - у её края, строки - с полями.
+                        for entry[index] in root.tab-tracks: Rectangle {
+                            height: tracks-row.height;
+
+                            tracks-row := TabTrackItem {
+                                x: Dialog.list-inset;
+                                width: parent.width - 2 * Dialog.list-inset;
+                                entry: entry;
+                                clicked => {
+                                    root.pick-tab-track(index);
+                                }
+                            }
+
+                            // Рамка строки под клавишами ↑/↓.
+                            if index == root.cursor: Rectangle {
+                                x: tracks-row.x;
+                                width: tracks-row.width;
+                                height: tracks-row.height;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.ink(#55555e);
+                                background: Theme.ink(#ffffff08);
+                            }
+                        }
+                    }
+                }
+            }
+            // Плавающая «Очистить историю» - в левом нижнем углу, над списком.
+            if root.show-clear: ClearHistoryButton {
+                x: Dialog.list-inset + 6px;
+                y: parent.height - self.height - 16px;
+                clicked => {
+                    root.clear-history();
+                }
+            }
+        }
+    }
+}

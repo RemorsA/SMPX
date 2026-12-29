@@ -1,0 +1,261 @@
+// Общие настройки вида.
+
+// Тема из настроек: как в системе, всегда тёмная или всегда светлая.
+export enum ThemeChoice { system, dark, light }
+
+// Отклик вибрацией (Android, `platform::haptic`); на Linux обработчики ничего не делают.
+export global Haptics {
+    // Короткий щелчок: полоса прилипла к закладке, громкость дошла до края.
+    callback tick();
+    // Долгое нажатие сработало.
+    callback long-press();
+    // Переключатель: включили или выключили.
+    callback toggle(bool);
+}
+
+// Длительности анимаций. Окна поверх проявляются (`fade-in`) и гаснут (`fade-out`), экран
+// «Сейчас играет» выезжает снизу и уезжает вниз (`slide`), при смене трека обложка и название
+// проявляются заново (`swap`).
+export global Motion {
+    // Анимации включены (`settings.animations`, раздел «ОПТИМИЗАЦИЯ»; ставит Rust). Выключены -
+    // все длительности 0: окна, экраны и значения встают на место сразу.
+    in-out property <bool> on: true;
+    out property <duration> fade-in: Motion.on ? 170ms : 0ms;
+    out property <duration> fade-out: Motion.on ? 120ms : 0ms;
+    out property <duration> slide: Motion.on ? 320ms : 0ms;
+    out property <duration> swap: Motion.on ? 260ms : 0ms;
+    // Цвет акцента по новой обложке.
+    out property <duration> tint: Motion.on ? 400ms : 0ms;
+    // Сообщение снизу: появление и исчезание.
+    out property <duration> notice-in: Motion.on ? 200ms : 0ms;
+    out property <duration> notice-out: Motion.on ? 260ms : 0ms;
+    // Мелочи: переключатель, кусок полосы под пальцем, овал с числом, скругление обложки.
+    out property <duration> quick: Motion.on ? 120ms : 0ms;
+    out property <duration> pill: Motion.on ? 140ms : 0ms;
+    out property <duration> morph: Motion.on ? 250ms : 0ms;
+}
+
+export global Theme {
+    // Множитель всех шрифтов: у каждого font-size в интерфейсе и у default-font-size окна,
+    // от которого берут размер стандартные виджеты Slint (кнопки, поля, подсказки). Базовый - 12px.
+    // `remeasure` - миг сдвига после новой поверхности окна (`theme_ui::remeasure_on_new_surface`).
+    out property <float> font-scale: 1.2 + root.remeasure;
+    in-out property <float> remeasure: 0;
+    // Тёмная тема; ставит окно по настройке и теме системы.
+    in-out property <bool> dark: true;
+    // Управление пальцем (Android): цели касания крупнее. На Linux - false, вид прежний.
+    in-out property <bool> touch: false;
+    // Сторона кнопки-значка и высота поля поиска в шапке.
+    out property <length> button: root.touch ? 48px : 40px;
+    // Ближе этого к началу закладки полоса перемотки прилипает к нему.
+    out property <length> snap: root.touch ? 16px : 8px;
+    // Android: окно прячет то, чего на телефоне нет (звуковые системы Linux, список клавиш),
+    // и пишет подсказки про телефон, а не про рабочий стол. Ставит `start` по цели сборки.
+    in-out property <bool> android: false;
+
+    // Клавиша «закрыть верхнее»: Esc или «Назад» Android. Не принятое никем «Назад»
+    // Slint отдаёт системе - приложение уходит.
+    public pure function close-key(event: KeyEvent) -> bool {
+        return event.text == Key.Escape || event.text == Key.Back;
+    }
+
+    // Цвет интерфейса в текущей теме. Свёрстано в тёмной: в светлой фон и текст меняются местами
+    // по таблице, тени слабеют. Цвета вне таблицы (красный, градиент эквалайзера) - как есть.
+    public pure function ink(c: color) -> color {
+        if root.dark {
+            return c;
+        }
+        // Фоны: от самых тёмных к светлым. #121216 - фон окна под карточками.
+        if c == #121216 {
+            return #e6e6ec;
+        }
+        if c == #16161a {
+            return #eeeef2;
+        }
+        if c == #1a1a1f {
+            return #f8f8fa;
+        }
+        if c == #1c1c21 {
+            return #f0f0f3;
+        }
+        if c == #1e1e24 || c == #1f1f25 || c == #23232a {
+            return #ffffff;
+        }
+        if c == #202026 {
+            return #f4f4f7;
+        }
+        if c == #222228 || c == #222229 {
+            return #f2f2f5;
+        }
+        if c == #24242b {
+            return #ececf0;
+        }
+        if c == #26262d {
+            return #e9e9ee;
+        }
+        if c == #28282f {
+            return #e6e6eb;
+        }
+        if c == #2a2a32 {
+            return #e3e3e9;
+        }
+        if c == #2c2c34 {
+            return #d9d9e0;
+        }
+        if c == #2e2e36 {
+            return #dcdce3;
+        }
+        if c == #34343c {
+            return #d2d2da;
+        }
+        if c == #3a3a44 {
+            return #c8c8d0;
+        }
+        if c == #3e3e46 {
+            return #c0c0c8;
+        }
+        if c == #4a4a52 || c == #4a4a55 {
+            return #b0b0ba;
+        }
+        if c == #55555c || c == #55555e {
+            return #a4a4ae;
+        }
+        if c == #5a5a64 {
+            return #9a9aa4;
+        }
+        // Приглушённый текст и значки.
+        if c == #6e6e78 {
+            return #85858f;
+        }
+        if c == #7a7a84 {
+            return #74747e;
+        }
+        if c == #85858f {
+            return #6e6e78;
+        }
+        if c == #8a8a94 {
+            return #6a6a74;
+        }
+        if c == #9a9aa4 {
+            return #5e5e68;
+        }
+        if c == #a4a4ae {
+            return #585862;
+        }
+        if c == #a8a8b2 {
+            return #55555f;
+        }
+        if c == #b4b4bc || c == #b4b4be {
+            return #4c4c56;
+        }
+        if c == #b8b8c2 {
+            return #484852;
+        }
+        if c == #c4c4cc {
+            return #40404a;
+        }
+        if c == #c8c8d0 {
+            return #3c3c46;
+        }
+        if c == #d0d0d8 {
+            return #34343e;
+        }
+        // Основной текст.
+        if c == #dcdce2 {
+            return #3c3c46;
+        }
+        if c == #e0e0e6 {
+            return #26262e;
+        }
+        if c == #e6e6ea {
+            return #22222a;
+        }
+        if c == #ececf0 {
+            return #1e1e26;
+        }
+        if c == #f0f0f4 {
+            return #18181f;
+        }
+        if c == #f2f2f6 || c == #f4f4f8 {
+            return #141419;
+        }
+        if c == #ffffff {
+            return #101014;
+        }
+        // Предупреждения и ошибки: на светлом темнее.
+        if c == #ff7b7b {
+            return #d03b3b;
+        }
+        if c == #ff8a8a {
+            return #c93636;
+        }
+        if c == #ff9a9a {
+            return #d64545;
+        }
+        if c == #e07070 {
+            return #c94a4a;
+        }
+        if c == #e0b070 {
+            return #a8701a;
+        }
+        // Полупрозрачные: тени, затемнение под окнами, карточки и подсветка.
+        if c == #00000070 || c == #00000073 {
+            return #00000026;
+        }
+        if c == #00000080 {
+            return #0000002e;
+        }
+        if c == #00000090 {
+            return #00000033;
+        }
+        if c == #000000a0 {
+            return #00000066;
+        }
+        if c == #16161a8c {
+            return #ffffff8c;
+        }
+        if c == #ffffff08 {
+            return #ffffff99;
+        }
+        if c == #ffffff10 {
+            return #ffffffe6;
+        }
+        if c == #ffffff0d || c == #ffffff14 {
+            return #0000000f;
+        }
+        if c == #ffffff24 {
+            return #0000001c;
+        }
+        if c == #ffffff26 {
+            return #0000001f;
+        }
+        if c == #ffffff38 {
+            return #00000038;
+        }
+        return c;
+    }
+
+    // Акцент обложки для светлой темы: темнее, чтобы читался на светлом фоне и под белым значком.
+    // Белый акцент без обложки и серые чёрно-белых обложек становятся почти чёрными.
+    public pure function shade(c: color) -> color {
+        if root.dark {
+            return c;
+        }
+        let lch = c.to-oklch();
+        if lch.chroma < 0.03 {
+            return oklch(0.24, lch.chroma, lch.hue);
+        }
+        return oklch(min(lch.lightness, 0.5), min(lch.chroma, 0.16), lch.hue);
+    }
+
+    // Цвет обложки для фона в светлой теме: средней светлоты и насыщенный, иначе на белом
+    // его не видно (у тёмного `shade` слишком мало цвета, у бледной обложки - светлоты).
+    // Серые и белый без обложки фон не красят.
+    public pure function tint(c: color) -> color {
+        let lch = c.to-oklch();
+        if lch.chroma < 0.03 {
+            return transparent;
+        }
+        return oklch(0.68, max(min(lch.chroma, 0.2), 0.1), lch.hue);
+    }
+}

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=SMPX
+GenericName=Music Player
+GenericName[ru]=Музыкальный плеер
+Comment=Lightweight music player
+Comment[ru]=Лёгкий музыкальный плеер
+Exec=smpx
+Icon=io.github.remorsa.smpx
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;player;audio;mp3;flac;музыка;плеер;
+StartupWMClass=io.github.remorsa.smpx
+StartupNotify=false

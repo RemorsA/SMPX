@@ -1,0 +1,36 @@
+[package]
+name = "smpx"
+description = "SMPX - Special Music Player Cross-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+fastrand = "2"
+player-core = { version = "0.1.0", path = "../crates/player-core" }
+# Без фич по умолчанию. Бэкенд и рендер - свои у каждой системы: Linux - ниже, Android - в
+# оболочке `android/Cargo.toml` (только Skia). Нет бэкенда Qt, программного рендера, трея и
+# accessibility.
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2"] }
+
+# Только Linux (`src/platform/linux`): в сборку под Android не попадают.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Окно через winit (Wayland и X11), рендер femtovg (OpenGL).
+slint = { version = "1.19", default-features = false, features = ["backend-winit", "renderer-femtovg"] }
+# Системные диалоги файлов через XDG-портал.
+rfd = "0.18.0"
+# MPRIS и тема системы из XDG-портала. zbus уже в сборке через winit-бэкенд Slint, тех же фич.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+# Только Android (`src/platform/android.rs`): вызовы Java - доступ к файлам, папка Music.
+# Оба крейта уже в сборке через бэкенд Slint и cpal, тех же версий.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.22", default-features = false }
+ndk-context = "0.1"
+# Программный рендер - только ради окна без экрана у плеера, доигрывающего после закрытия
+# приложения (`src/background.rs`): он ничего не рисует.
+slint = { version = "1.19", default-features = false, features = ["renderer-software"] }
+
+[build-dependencies]
+slint-build = "1.19"

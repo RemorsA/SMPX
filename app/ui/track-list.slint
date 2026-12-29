@@ -1,0 +1,410 @@
+import { ListView } from "std-widgets.slint";
+import { Icons, Visualizer } from "widgets.slint";
+import { LineIcon, LineIcons } from "top-bar.slint";
+import { Haptics, Theme } from "theme.slint";
+
+export struct TrackRow {
+    title: string,
+    artist: string,
+    duration: string,
+    // Мини-обложка; пока не прочитана или её нет - заглушка с нотой.
+    cover: image,
+    has-cover: bool,
+    // Отмечен в режиме выбора.
+    selected: bool,
+}
+
+// Кнопка «⋯» справа на карточке: открывает меню трека.
+export component MoreButton inherits Rectangle {
+    in property <bool> enabled: true;
+    // Три точки в кружке (футер: меню играющего трека). Кружок с «i» - это «О треке».
+    in property <bool> round;
+    in property <length> size: 32px;
+    in property <length> radius: root.size / 4;
+    out property <bool> hovered: area.has-hover;
+    callback clicked();
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.radius;
+    background: !root.enabled ? transparent : area.pressed ? Theme.ink(#34343c) : area.has-hover ? Theme.ink(#2c2c34) : transparent;
+
+    property <color> icon-color: !root.enabled ? Theme.ink(#4a4a52) : area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#6e6e78);
+
+    if !root.round: Path {
+        width: 20px;
+        height: 20px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M4 12 A2 2 0 1 0 8 12 A2 2 0 1 0 4 12 Z M10 12 A2 2 0 1 0 14 12 A2 2 0 1 0 10 12 Z M16 12 A2 2 0 1 0 20 12 A2 2 0 1 0 16 12 Z";
+        fill: root.icon-color;
+    }
+
+    if root.round: LineIcon {
+        icon: LineIcons.circle;
+        color: root.icon-color;
+    }
+
+    // Точки залиты, а не линией нулевой длины: так они крупнее и видны на обоих экранах.
+    if root.round: Path {
+        width: 20px;
+        height: 20px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M6.75 12 A1.25 1.25 0 1 0 9.25 12 A1.25 1.25 0 1 0 6.75 12 Z M10.75 12 A1.25 1.25 0 1 0 13.25 12 A1.25 1.25 0 1 0 10.75 12 Z M14.75 12 A1.25 1.25 0 1 0 17.25 12 A1.25 1.25 0 1 0 14.75 12 Z";
+        fill: root.icon-color;
+    }
+
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Карточка трека: мини-обложка, название с исполнителем, длительность и кнопка «⋯».
+// Строка списка выше карточки на отступ между карточками.
+// Левый щелчок включает трек (в режиме выбора, с Ctrl или Shift - отмечает), правый щелчок
+// и «⋯» открывают меню трека.
+component TrackItem inherits Rectangle {
+    in property <TrackRow> track;
+    in property <bool> current;
+    // Режим выбора: слева кружок-галочка, щелчок отмечает.
+    in property <bool> selecting;
+    // Спектр играющего трека: полупрозрачный фон его карточки.
+    in property <[float]> levels;
+    in property <color> accent: #ffffff;
+    // Светлый акцент (на нём тёмный значок): полосы бледнее, иначе под ними не читается исполнитель.
+    in property <bool> light-accent: true;
+    // Строка под клавишами ↑/↓: карточка обведена светлой рамкой.
+    in property <bool> focused;
+    // Когда список последний раз сдвигался (`animation-tick()`): касание сразу после - остановка
+    // прокрутки пальцем, а не нажатие на трек.
+    in property <duration> list-moved-at: -1s;
+    // Щелчок с зажатыми Ctrl и Shift.
+    callback clicked(bool, bool);
+    callback open-menu();
+
+    // Наведение на «⋯» - тоже наведение на карточку.
+    property <bool> hovered: area.has-hover || more.hovered;
+    // Клавиши при нажатии кнопки мыши: `clicked` приходит без них.
+    property <bool> ctrl;
+    property <bool> shift;
+    // Это касание не включает трек: оно остановило прокрутку или уже открыло меню долгим нажатием.
+    property <bool> swallow-click;
+    property <bool> long-pressed;
+
+    height: 68px;
+
+    // Касание (Android): палец держат полсекунды - меню трека, как правой кнопкой мыши.
+    // Список начали листать - касание у карточки отбирается, таймер стоит.
+    Timer {
+        interval: 500ms;
+        running: Theme.touch && area.pressed && !root.long-pressed;
+        triggered => {
+            root.long-pressed = true;
+            root.swallow-click = true;
+            Haptics.long-press();
+            root.open-menu();
+        }
+    }
+
+    // Под карточкой, чтобы «⋯» на ней ловила свои клики.
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if !root.swallow-click {
+                root.clicked(root.ctrl, root.shift);
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.ctrl = event.modifiers.control;
+                root.shift = event.modifiers.shift;
+                root.long-pressed = false;
+                root.swallow-click = Theme.touch && animation-tick() - root.list-moved-at < 150ms;
+            }
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.open-menu();
+            }
+        }
+    }
+
+    card := Rectangle {
+        x: 16px;
+        y: 4px;
+        width: parent.width - 36px;
+        height: parent.height - 8px;
+        border-radius: 10px;
+        border-width: root.focused ? 2px : 1px;
+        border-color: root.focused ? Theme.ink(#d0d0d8) : root.track.selected ? root.accent.transparentize(0.35)
+            : root.current ? root.accent.transparentize(0.25) : Theme.ink(#ffffff0d);
+        // Полупрозрачная: сквозь неё проступает цвет фона списка.
+        background: root.track.selected ? root.accent.transparentize(0.86)
+            : root.current ? root.accent.mix(Theme.ink(#1c1c21), 0.08) : root.hovered ? Theme.ink(#ffffff10) : Theme.ink(#ffffff08);
+        // Полосы эквалайзера обрезаются по скруглённым углам карточки.
+        clip: true;
+
+        if root.current: Visualizer {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            opacity: !Theme.dark ? 0.14 : root.light-accent ? 0.22 : 0.45;
+            min-bar: 0px;
+            gap: 10px;
+            // Снизу акцент, кверху сходит на нет: подсветка под текстом, а не график.
+            bar-fill: @linear-gradient(0deg, root.accent 0%, root.accent.transparentize(1) 100%);
+            levels: root.levels;
+        }
+
+        HorizontalLayout {
+            padding: 8px;
+            spacing: 12px;
+
+            // Режим выбора: кружок, у отмеченного - залитый с галочкой.
+            if root.selecting: VerticalLayout {
+                alignment: center;
+                padding-left: 4px;
+
+                Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    border-radius: 11px;
+                    border-width: root.track.selected ? 0 : 2px;
+                    border-color: root.hovered ? Theme.ink(#8a8a94) : Theme.ink(#5a5a64);
+                    background: root.track.selected ? root.accent : transparent;
+
+                    if root.track.selected: LineIcon {
+                        width: 16px;
+                        height: 16px;
+                        icon: LineIcons.check;
+                        color: root.light-accent ? #16161a : #ffffff;
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 6px;
+                clip: true;
+                background: Theme.ink(#2a2a32);
+
+                if root.track.has-cover: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.track.cover;
+                    image-fit: ImageFit.cover;
+                }
+
+                if !root.track.has-cover: Path {
+                    width: 18px;
+                    height: 18px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: Icons.note;
+                    fill: Theme.ink(#4a4a55);
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+
+                Text {
+                    text: root.track.title;
+                    font-size: 14px * Theme.font-scale;
+                    color: root.current ? root.accent.mix(Theme.ink(#ffffff), 0.6) : Theme.ink(#e6e6ea);
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.track.artist;
+                    font-size: 12px * Theme.font-scale;
+                    color: root.current ? Theme.ink(#a4a4ae) : Theme.ink(#85858f);
+                    overflow: elide;
+                }
+            }
+
+            Text {
+                horizontal-stretch: 0;
+                min-width: 44px;
+                text: root.track.duration;
+                font-size: 12px * Theme.font-scale;
+                color: Theme.ink(#6e6e78);
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                more := MoreButton {
+                    clicked => {
+                        root.open-menu();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Список треков: прокручиваемые карточки на фоне цвета обложки. Число треков - в настройках,
+// под полем папки.
+export component TrackList inherits Rectangle {
+    in property <[TrackRow]> tracks;
+    in property <int> current-index: -1;
+    in property <bool> selecting;
+    in property <string> empty-text;
+    in property <[float]> spectrum;
+    in property <color> accent: #ffffff;
+    in property <bool> light-accent: true;
+    // Цвет фона в светлой теме (`Theme.tint` обложки).
+    in property <color> tint: transparent;
+
+    callback play-track(int);
+    // Щелчок в режиме выбора или с Ctrl / Shift: отметить строку (Shift - от прошлой отмеченной).
+    callback select-track(int, bool);
+    callback open-menu(int);
+    // Растёт при каждом новом отборе: список прокручивается к строке `scroll-row`, а при -1 -
+    // на `scroll-offset` от начала (сколько влезет).
+    in property <int> generation;
+    in property <int> scroll-row: -1;
+    in property <length> scroll-offset;
+    // Докуда прокручен список: окно отдаёт это в Rust.
+    out property <length> scrolled: -list.content-y;
+    // Строка под клавишами (↑/↓, PageUp/PageDown, Home/End); видна рамкой, пока `show-cursor`.
+    // Щелчок мышью прячет рамку, а клавиши идут дальше от щёлкнутой строки.
+    out property <int> cursor: -1;
+    property <bool> show-cursor;
+
+    property <length> row-height: 68px;
+    // Когда список последний раз сдвигался: для `TrackItem.list-moved-at`.
+    property <duration> moved-at: -1s;
+
+    pure function row-visible(row: int) -> bool {
+        return row >= 0 && row < root.tracks.length && row * root.row-height + list.content-y >= 0
+            && (row + 1) * root.row-height + list.content-y <= list.visible-height;
+    }
+
+    // Прокрутить так, чтобы строка была видна целиком.
+    function reveal(row: int) {
+        if row * root.row-height + list.content-y < 0 {
+            list.content-y = -row * root.row-height;
+        } else if (row + 1) * root.row-height + list.content-y > list.visible-height {
+            list.content-y = list.visible-height - (row + 1) * root.row-height;
+        }
+    }
+
+    // Сдвинуть рамку на `delta` строк. Первое нажатие только показывает её: на строке, где
+    // она была, если та видна, иначе на играющем треке, иначе на первой видной строке.
+    public function move-cursor(delta: int) {
+        if root.tracks.length == 0 {
+            return;
+        }
+        if root.show-cursor && root.cursor >= 0 && root.cursor < root.tracks.length {
+            root.cursor = clamp(root.cursor + delta, 0, root.tracks.length - 1);
+        } else {
+            root.show-cursor = true;
+            root.cursor = root.row-visible(root.cursor) ? root.cursor
+                : root.row-visible(root.current-index) ? root.current-index
+                : clamp(ceil(-list.content-y / root.row-height), 0, root.tracks.length - 1);
+        }
+        root.reveal(root.cursor);
+    }
+
+    // Рамка сразу на строке `row` (Home, End).
+    public function cursor-to(row: int) {
+        if root.tracks.length == 0 {
+            return;
+        }
+        root.show-cursor = true;
+        root.cursor = clamp(row, 0, root.tracks.length - 1);
+        root.reveal(root.cursor);
+    }
+
+    // Сколько строк листает PageUp/PageDown: видимые без одной.
+    public pure function page-rows() -> int {
+        return max(1, floor(list.visible-height / root.row-height) - 1);
+    }
+
+    // Строка под рамкой; -1 - рамки нет.
+    public pure function cursor-row() -> int {
+        return root.show-cursor && root.cursor < root.tracks.length ? root.cursor : -1;
+    }
+
+    changed generation => {
+        root.cursor = -1;
+        root.show-cursor = false;
+        if root.tracks.length == 0 {
+            return;
+        }
+        if root.scroll-row < 0 {
+            list.content-y = -max(0px, min(root.scroll-offset, root.tracks.length * root.row-height - list.visible-height));
+            return;
+        }
+        // Строка - посередине видимой части, насколько позволяют края списка.
+        list.content-y = -max(0px, min(root.scroll-row * root.row-height - (list.visible-height - root.row-height) / 2,
+            root.tracks.length * root.row-height - list.visible-height));
+    }
+
+    // Фон - цвет обложки, сверху ярче, книзу сходит почти на нет. Светлый акцент - бледнее.
+    // В светлой теме - свой цвет `tint`.
+    background: !Theme.dark
+        ? @linear-gradient(180deg, root.tint.transparentize(0.72) 0%, root.tint.transparentize(0.93) 100%)
+        : @linear-gradient(180deg,
+            root.accent.transparentize(root.light-accent ? 0.92 : 0.84) 0%,
+            root.accent.transparentize(root.light-accent ? 0.98 : 0.95) 100%);
+
+    VerticalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+
+        if root.tracks.length == 0: Text {
+            vertical-stretch: 1;
+            text: root.empty-text;
+            font-size: 14px * Theme.font-scale;
+            color: Theme.ink(#8a8a94);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        list := ListView {
+            vertical-stretch: 1;
+            visible: root.tracks.length > 0;
+
+            changed viewport-y => {
+                root.moved-at = animation-tick();
+            }
+
+            for track[index] in root.tracks: TrackItem {
+                track: track;
+                current: index == root.current-index;
+                selecting: root.selecting;
+                levels: root.spectrum;
+                accent: root.accent;
+                light-accent: root.light-accent;
+                focused: root.show-cursor && index == root.cursor;
+                list-moved-at: root.moved-at;
+                clicked(ctrl, shift) => {
+                    root.cursor = index;
+                    root.show-cursor = false;
+                    if root.selecting || ctrl || shift {
+                        root.select-track(index, shift);
+                    } else {
+                        root.play-track(index);
+                    }
+                }
+                open-menu => {
+                    root.cursor = index;
+                    root.show-cursor = false;
+                    root.open-menu(index);
+                }
+            }
+        }
+    }
+}

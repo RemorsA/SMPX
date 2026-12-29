@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Манифест APK. Версии SDK и номер версии подставляет android/build.sh (aapt2 link). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.remorsa.smpx">
+
+    <!-- «Доступ ко всем файлам»: музыку в общей памяти пишут другие приложения, без него
+         плееру видны папки, но не файлы. Даёт пользователь в настройках системы, плеер
+         открывает этот экран кнопкой «Разрешить доступ». Публикации в Google Play нет. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+
+    <!-- Игра в фоне: служба PlaybackService в переднем плане, пока играет музыка, и процессор
+         не засыпает, пока звучит трек (иначе переход к следующему ждал бы пробуждения).
+         Уведомлению службы с MediaSession разрешение POST_NOTIFICATIONS не нужно. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Свой Java-код (android/java, classes.dex) - только мост к системе: служба игры в фоне,
+         MediaSession, фокус звука. Активность - системная NativeActivity, помощник Slint на Java
+         вшит в .so и грузится из памяти.
+         extractNativeLibs="false": .so лежит в APK несжатым и не копируется при установке,
+         на телефоне занимает место один раз.
+         enableOnBackInvokedCallback="false": на Android 16 иначе «Назад» приходит дважды
+         (slint-ui/slint#15380). -->
+    <application
+        android:label="SMPX"
+        android:icon="@mipmap/ic_launcher"
+        android:hasCode="true"
+        android:extractNativeLibs="false"
+        android:enableOnBackInvokedCallback="false"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <!-- configChanges - всё, что умеет пересоздать активность: поворот, тема, язык,
+             клавиатура. Иначе система пересоздаёт её, а android_main второй раз в том же
+             процессе платформу Slint не поставит. Перемены Slint получает сам. -->
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale|fontWeightAdjustment|locale|layoutDirection|colorMode|mcc|mnc|grammaticalGender">
+            <meta-data android:name="android.app.lib_name" android:value="smpx_android" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Нажатие на уведомление: открыть плеер на экране «Сейчас играет». Без своего окна
+             (Theme.NoDisplay), в историю и недавние не попадает, только для себя. -->
+        <activity
+            android:name="io.github.remorsa.smpx.NowActivity"
+            android:exported="false"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- Служба игры в фоне и кнопки её уведомления (Android 11-12), только для себя. -->
+        <service
+            android:name="io.github.remorsa.smpx.PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <receiver
+            android:name="io.github.remorsa.smpx.ButtonReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

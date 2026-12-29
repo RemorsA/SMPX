@@ -1,0 +1,19 @@
+[package]
+name = "smpx-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Оболочка Android: `libsmpx_android.so`, её грузит `NativeActivity` (манифест).
+# Собирается скриптом `build.sh`. На других системах крейт пустой и ничего не тянет.
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
+player-core = { version = "0.1.0", path = "../crates/player-core" }
+# Бэкенд Android: android-activity (NativeActivity), рисует только Skia.
+slint = { version = "1.19", default-features = false, features = ["backend-android-activity-06"] }
+smpx = { version = "0.1.0", path = "../app" }

@@ -1,0 +1,24 @@
+[package]
+name = "player-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Звуковые системы на выбор в настройках (rodio сам включает только ALSA). PulseAudio - протокол
+# на чистом Rust, без libpulse; JACK - `libjack` грузится при работе, нет его - вариант недоступен.
+# PipeWire (фича `pipewire`) не включён: жёстко линкует libpipewire-0.3 >= 0.3.53, без неё плеер
+# не запустится (Ubuntu 22.04, Void без PipeWire); PipeWire и так понимает PulseAudio.
+cpal = { version = "0.18", default-features = false, features = ["pulseaudio", "jack"] }
+dirs = "7.0.0"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+libc = "0.2"
+lofty = { version = "0.26", default-features = false }
+notify-debouncer-mini = { version = "0.8.0", default-features = false }
+rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "mp4", "flac", "vorbis", "wav"] }
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"

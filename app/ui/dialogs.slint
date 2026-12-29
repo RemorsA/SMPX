@@ -1,0 +1,841 @@
+import { LineEdit, ListView } from "std-widgets.slint";
+import { CloseButton, Dialog, DialogCard, DialogOverlay, DialogTitle, Inset, LinkLine, LinkPart, TextButton } from "widgets.slint";
+import { LineIcon, LineIcons, SortBy, SortChoice, SortLabels } from "top-bar.slint";
+import { Theme } from "theme.slint";
+
+// Небольшие окна поверх: меню трека, сортировка, подтверждение удаления, выбор плейлиста.
+// Все в виде из `widgets.slint`: ширина как у остальных окон, высота по содержимому.
+
+// Раздел каталога окна поиска и поле ссылки. Объявлен здесь: `search.slint` берёт отсюда.
+export enum CatalogKind { artist, album, genre, year }
+
+// Пункт меню трека. Порядок и подписи - в `TrackMenuPanel`.
+export enum TrackAction { info, bookmarks, favorite, add-to-playlist, remove-from-playlist, select, delete }
+
+// Плейлист в списке: название и сколько в нём треков.
+export struct PlaylistRow {
+    name: string,
+    count: string,
+    // В окне «Добавить в плейлист»: добавляемые треки уже есть в этом плейлисте.
+    contains: bool,
+}
+
+// Шапка окна: заголовок, под ним серая строка, справа крестик.
+export component DialogHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    callback close();
+
+    spacing: 12px;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+
+        DialogTitle {
+            text: root.title;
+        }
+
+        if root.subtitle != "": Text {
+            text: root.subtitle;
+            font-size: 13px * Theme.font-scale;
+            color: Theme.ink(#8a8a94);
+            overflow: elide;
+        }
+    }
+
+    VerticalLayout {
+        alignment: start;
+
+        CloseButton {
+            clicked => {
+                root.close();
+            }
+        }
+    }
+}
+
+// Строка меню: значок и подпись. `danger` - красная (удаление), `active` - значок цвета акцента.
+component MenuRow inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> danger;
+    in property <bool> active;
+    in property <color> accent: #ffffff;
+    // Строка под клавишами ↑/↓.
+    in property <bool> cursor;
+    callback clicked();
+
+    height: 44px;
+    border-radius: 8px;
+    background: area.pressed ? Theme.ink(#2e2e36) : area.has-hover || root.cursor ? Theme.ink(#26262d) : transparent;
+    border-width: root.cursor ? 1px : 0px;
+    border-color: Theme.ink(#55555e);
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 14px;
+
+        VerticalLayout {
+            alignment: center;
+
+            LineIcon {
+                icon: root.icon;
+                color: root.danger ? Theme.ink(#ff8a8a) : root.active ? root.accent.mix(Theme.ink(#ffffff), 0.6) : area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#b4b4bc);
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            font-size: 14px * Theme.font-scale;
+            color: root.danger ? Theme.ink(#ff9a9a) : Theme.ink(#e6e6ea);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Меню трека (правая кнопка или «⋯» на карточке). В шапке название, под ним исполнитель и
+// альбом - ссылки: отбор треков с тем же исполнителем, альбомом.
+export component TrackMenuPanel inherits DialogOverlay {
+    in property <string> title;
+    in property <string> artist;
+    in property <[LinkPart]> artist-parts;
+    in property <string> album;
+    in property <bool> favorite;
+    // Список - плейлист: есть пункт «Убрать из плейлиста».
+    in property <bool> in-playlist;
+    in property <color> accent: #ffffff;
+    callback action(TrackAction);
+    callback link(CatalogKind, string);
+
+    // Пункты по порядку - для клавиш ↑/↓ и Enter; рамка видна после первого нажатия.
+    property <[TrackAction]> actions: root.in-playlist
+        ? [TrackAction.info, TrackAction.bookmarks, TrackAction.favorite, TrackAction.add-to-playlist,
+            TrackAction.remove-from-playlist, TrackAction.select, TrackAction.delete]
+        : [TrackAction.info, TrackAction.bookmarks, TrackAction.favorite, TrackAction.add-to-playlist,
+            TrackAction.select, TrackAction.delete];
+    property <int> cursor: -1;
+
+    pure function at-cursor(action: TrackAction) -> bool {
+        return root.cursor >= 0 && root.actions[root.cursor] == action;
+    }
+
+    key(event) => {
+        if event.text == Key.UpArrow || (event.text == Key.Tab && event.modifiers.shift) || event.text == Key.Backtab {
+            root.cursor = root.cursor <= 0 ? root.actions.length - 1 : root.cursor - 1;
+            return true;
+        }
+        if event.text == Key.DownArrow || event.text == Key.Tab {
+            root.cursor = root.cursor < 0 || root.cursor >= root.actions.length - 1 ? 0 : root.cursor + 1;
+            return true;
+        }
+        if event.text == Key.Home {
+            root.cursor = 0;
+            return true;
+        }
+        if event.text == Key.End {
+            root.cursor = root.actions.length - 1;
+            return true;
+        }
+        if (event.text == Key.Return || event.text == " ") && root.cursor >= 0 {
+            root.action(root.actions[root.cursor]);
+            return true;
+        }
+        return false;
+    }
+
+    DialogCard {
+        width: min(Dialog.card-width, root.width - 2 * Dialog.side-margin);
+
+        VerticalLayout {
+            HorizontalLayout {
+                padding: Dialog.padding;
+                padding-top: Dialog.padding-top;
+                padding-bottom: 10px;
+                spacing: 12px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 3px;
+
+                    // Название - простой текст (просьба пользователя 28.12.2026), ссылки - исполнитель и альбом.
+                    Text {
+                        text: root.title;
+                        font-size: 18px * Theme.font-scale;
+                        font-weight: 600;
+                        color: Theme.ink(#f0f0f4);
+                        overflow: elide;
+                    }
+
+                    if root.artist-parts.length > 0: LinkLine {
+                        parts: root.artist-parts;
+                        font-size: 13px * Theme.font-scale;
+                        text-color: Theme.ink(#a8a8b2);
+                        clicked(name) => {
+                            root.link(CatalogKind.artist, name);
+                        }
+                    }
+
+                    if root.album != "": LinkLine {
+                        parts: [{ text: root.album, link: true, gap: false }];
+                        font-size: 13px * Theme.font-scale;
+                        text-color: Theme.ink(#8a8a94);
+                        clicked(album) => {
+                            root.link(CatalogKind.album, album);
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: start;
+
+                    CloseButton {
+                        clicked => {
+                            root.close();
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                padding-left: Dialog.list-inset;
+                padding-right: Dialog.list-inset;
+                padding-bottom: 12px;
+                spacing: 2px;
+
+                MenuRow {
+                    text: @tr("О треке");
+                    icon: LineIcons.info;
+                    cursor: root.at-cursor(TrackAction.info);
+                    clicked => {
+                        root.action(TrackAction.info);
+                    }
+                }
+
+                MenuRow {
+                    text: @tr("Закладки");
+                    icon: LineIcons.bookmark;
+                    cursor: root.at-cursor(TrackAction.bookmarks);
+                    clicked => {
+                        root.action(TrackAction.bookmarks);
+                    }
+                }
+
+                MenuRow {
+                    text: root.favorite ? @tr("Убрать из избранного") : @tr("В избранное");
+                    icon: LineIcons.heart;
+                    active: root.favorite;
+                    accent: root.accent;
+                    cursor: root.at-cursor(TrackAction.favorite);
+                    clicked => {
+                        root.action(TrackAction.favorite);
+                    }
+                }
+
+                MenuRow {
+                    text: @tr("Добавить в плейлист");
+                    icon: LineIcons.playlist-add;
+                    cursor: root.at-cursor(TrackAction.add-to-playlist);
+                    clicked => {
+                        root.action(TrackAction.add-to-playlist);
+                    }
+                }
+
+                if root.in-playlist: MenuRow {
+                    text: @tr("Убрать из плейлиста");
+                    icon: LineIcons.playlist-remove;
+                    cursor: root.at-cursor(TrackAction.remove-from-playlist);
+                    clicked => {
+                        root.action(TrackAction.remove-from-playlist);
+                    }
+                }
+
+                MenuRow {
+                    text: @tr("Выбрать");
+                    icon: LineIcons.select;
+                    cursor: root.at-cursor(TrackAction.select);
+                    clicked => {
+                        root.action(TrackAction.select);
+                    }
+                }
+
+                MenuRow {
+                    text: @tr("Удалить трек");
+                    icon: LineIcons.trash;
+                    danger: true;
+                    cursor: root.at-cursor(TrackAction.delete);
+                    clicked => {
+                        root.action(TrackAction.delete);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Строка выбора: галочка у выбранного и подпись.
+component CheckRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    in property <color> accent;
+    // Строка под клавишами ↑/↓.
+    in property <bool> cursor;
+    callback clicked();
+
+    height: 38px;
+    border-radius: 8px;
+    background: area.pressed ? Theme.ink(#2e2e36) : area.has-hover || root.cursor ? Theme.ink(#26262d) : transparent;
+    border-width: root.cursor ? 1px : 0px;
+    border-color: Theme.ink(#55555e);
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+
+            LineIcon {
+                width: 18px;
+                height: 18px;
+                icon: LineIcons.check;
+                color: root.checked ? root.accent.mix(Theme.ink(#ffffff), 0.6) : transparent;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            font-size: 14px * Theme.font-scale;
+            font-weight: root.checked ? 600 : 400;
+            color: root.checked ? Theme.ink(#f0f0f4) : Theme.ink(#c4c4cc);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Половина переключателя «по возрастанию / по убыванию».
+export component SegmentButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> selected;
+    in property <color> accent;
+    // Недоступный вариант - бледный и не нажимается.
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 36px;
+    // Обе половины поровну, что бы ни было написано: ширина не от текста.
+    min-width: 0px;
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    background: root.selected ? root.accent.transparentize(82%) : area.has-hover ? Theme.ink(#26262d) : Theme.ink(#202026);
+    border-width: 1px;
+    border-color: root.selected ? root.accent.transparentize(45%) : Theme.ink(#2e2e36);
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+
+        // Без значка (`icon` пустой) - только текст: так кнопка влезает в узкое окно.
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+
+            LineIcon {
+                width: 18px;
+                height: 18px;
+                icon: root.icon;
+                color: root.selected ? root.accent.mix(Theme.ink(#ffffff), 0.5) : Theme.ink(#a8a8b2);
+            }
+        }
+
+        Text {
+            text: root.text;
+            font-size: 13px * Theme.font-scale;
+            font-weight: root.selected ? 600 : 400;
+            color: root.selected ? Theme.ink(#f0f0f4) : root.enabled ? Theme.ink(#c4c4cc) : Theme.ink(#5a5a62);
+            vertical-alignment: center;
+        }
+    }
+
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Окно «Сортировка» для открытого списка: у каждого списка (все треки, поиск, подборка,
+// плейлист) - своя. Выбор применяется сразу, окно остаётся открытым.
+export component SortPanel inherits DialogOverlay {
+    in property <SortChoice> choice;
+    // Какой список: «Все треки», «Поиск: ...», «Плейлист: ...».
+    in property <string> subtitle;
+    // Есть ли у списка собственный порядок (подборка, плейлист): первая строка.
+    in property <bool> has-natural;
+    in property <color> accent: #ffffff;
+    callback picked(SortChoice);
+
+    property <[SortBy]> options: [SortBy.artist, SortBy.title, SortBy.album, SortBy.track-number, SortBy.duration, SortBy.added];
+    // Клавиши: ↑/↓ - рамка по строкам (первая - «Как в подборке», если есть), Enter - выбрать,
+    // ←/→ - по возрастанию / по убыванию. Рамка видна после первого нажатия.
+    property <int> natural-rows: root.has-natural ? 1 : 0;
+    property <int> rows: root.options.length + root.natural-rows;
+    property <int> cursor: -1;
+
+    pure function by-at(row: int) -> SortBy {
+        return row < root.natural-rows ? SortBy.natural : root.options[row - root.natural-rows];
+    }
+
+    key(event) => {
+        if event.text == Key.UpArrow {
+            root.cursor = root.cursor <= 0 ? root.rows - 1 : root.cursor - 1;
+            return true;
+        }
+        if event.text == Key.DownArrow {
+            root.cursor = root.cursor < 0 || root.cursor >= root.rows - 1 ? 0 : root.cursor + 1;
+            return true;
+        }
+        if (event.text == Key.Return || event.text == " ") && root.cursor >= 0 {
+            root.picked({ by: root.by-at(root.cursor), descending: root.choice.descending });
+            return true;
+        }
+        if event.text == Key.LeftArrow {
+            root.picked({ by: root.choice.by, descending: false });
+            return true;
+        }
+        if event.text == Key.RightArrow {
+            root.picked({ by: root.choice.by, descending: true });
+            return true;
+        }
+        return false;
+    }
+
+    DialogCard {
+        width: min(Dialog.card-width, root.width - 2 * Dialog.side-margin);
+
+        VerticalLayout {
+            DialogHeader {
+                padding: Dialog.padding;
+                padding-top: Dialog.padding-top;
+                padding-bottom: 10px;
+                title: @tr("Сортировка");
+                subtitle: root.subtitle;
+                close => {
+                    root.close();
+                }
+            }
+
+            VerticalLayout {
+                padding-left: Dialog.list-inset;
+                padding-right: Dialog.list-inset;
+                spacing: 2px;
+
+                if root.has-natural: CheckRow {
+                    text: SortLabels.label(SortBy.natural);
+                    checked: root.choice.by == SortBy.natural;
+                    cursor: root.cursor == 0;
+                    accent: root.accent;
+                    clicked => {
+                        root.picked({ by: SortBy.natural, descending: root.choice.descending });
+                    }
+                }
+
+                for by[index] in root.options: CheckRow {
+                    text: SortLabels.label(by);
+                    checked: by == root.choice.by;
+                    cursor: root.cursor == index + root.natural-rows;
+                    accent: root.accent;
+                    clicked => {
+                        root.picked({ by: by, descending: root.choice.descending });
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                padding: Dialog.padding;
+                padding-top: 12px;
+                spacing: 8px;
+
+                SegmentButton {
+                    // В узком окне полная подпись не влезает в половину строки.
+                    text: root.width < 420px ? @tr("Возрастание") : @tr("По возрастанию");
+                    icon: LineIcons.sort-ascending;
+                    selected: !root.choice.descending;
+                    accent: root.accent;
+                    clicked => {
+                        root.picked({ by: root.choice.by, descending: false });
+                    }
+                }
+
+                SegmentButton {
+                    text: root.width < 420px ? @tr("Убывание") : @tr("По убыванию");
+                    icon: LineIcons.sort-descending;
+                    selected: root.choice.descending;
+                    accent: root.accent;
+                    clicked => {
+                        root.picked({ by: root.choice.by, descending: true });
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Подтверждение удаления: что удаляется и куда, «Отмена» и красная кнопка.
+export component ConfirmPanel inherits DialogOverlay {
+    in property <string> title;
+    in property <string> message;
+    in property <string> confirm-text: @tr("Удалить");
+    callback confirm();
+
+    // Enter - красная кнопка: удаление уходит в корзину, его можно вернуть.
+    key(event) => {
+        if event.text == Key.Return {
+            root.confirm();
+            return true;
+        }
+        return false;
+    }
+
+    DialogCard {
+        width: min(Dialog.card-width, root.width - 2 * Dialog.side-margin);
+
+        VerticalLayout {
+            padding: Dialog.padding;
+            padding-top: Dialog.padding-top;
+            spacing: 14px;
+
+            DialogHeader {
+                title: root.title;
+                close => {
+                    root.close();
+                }
+            }
+
+            Text {
+                text: root.message;
+                font-size: 14px * Theme.font-scale;
+                color: Theme.ink(#c4c4cc);
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+
+                TextButton {
+                    text: @tr("Отмена");
+                    clicked => {
+                        root.close();
+                    }
+                }
+
+                TextButton {
+                    text: root.confirm-text;
+                    danger: true;
+                    clicked => {
+                        root.confirm();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// «Новый плейлист»: строка с плюсом, по щелчку - поле названия с «Создать».
+// В окне выбора плейлиста и на вкладке «Плейлисты» поиска.
+export component NewPlaylistRow inherits VerticalLayout {
+    in-out property <bool> editing;
+    in-out property <string> name;
+    in property <string> error;
+    in property <color> accent: #ffffff;
+    in property <bool> dark-text: true;
+    callback create(string);
+
+    spacing: 6px;
+
+    if !root.editing: Rectangle {
+        height: 40px;
+        border-radius: 8px;
+        background: add-area.pressed ? Theme.ink(#2e2e36) : add-area.has-hover ? Theme.ink(#26262d) : transparent;
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
+
+            VerticalLayout {
+                alignment: center;
+
+                LineIcon {
+                    width: 18px;
+                    height: 18px;
+                    icon: LineIcons.plus;
+                    color: root.accent.mix(Theme.ink(#ffffff), 0.6);
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Новый плейлист");
+                font-size: 14px * Theme.font-scale;
+                color: Theme.ink(#f0f0f4);
+                vertical-alignment: center;
+            }
+        }
+
+        add-area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.editing = true;
+            }
+        }
+    }
+
+    // Поля 12 px, как у строк списка: края встают вровень с текстом заголовка.
+    if root.editing: HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+
+        LineEdit {
+            horizontal-stretch: 1;
+            min-width: 60px;
+            text <=> root.name;
+            placeholder-text: @tr("Название плейлиста");
+            init => {
+                self.focus();
+            }
+            accepted(text) => {
+                root.create(text);
+            }
+        }
+
+        TextButton {
+            text: @tr("Создать");
+            primary: true;
+            accent: root.accent;
+            dark-text: root.dark-text;
+            clicked => {
+                root.create(root.name);
+            }
+        }
+
+        TextButton {
+            text: @tr("Отмена");
+            clicked => {
+                root.editing = false;
+                root.name = "";
+            }
+        }
+    }
+
+    if root.editing && root.error != "": HorizontalLayout {
+        padding-left: 12px;
+
+        Text {
+            text: root.error;
+            font-size: 12px * Theme.font-scale;
+            color: Theme.ink(#ff7b7b);
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Плейлист в окне выбора: название и число треков. Трек уже в нём - строка подсвечена
+// акцентом, вместо значка «добавить» галочка, у числа треков приписка «уже здесь».
+component PickRow inherits Rectangle {
+    in property <PlaylistRow> entry;
+    // Строка под клавишами ↑/↓.
+    in property <bool> cursor;
+    in property <color> accent: #ffffff;
+    callback clicked();
+
+    property <color> mark: root.accent.mix(Theme.ink(#ffffff), 0.7);
+
+    height: 44px;
+    border-radius: 8px;
+    background: area.pressed ? Theme.ink(#2e2e36)
+        : root.entry.contains ? root.accent.with-alpha(area.has-hover || root.cursor ? 0.24 : 0.16)
+        : area.has-hover || root.cursor ? Theme.ink(#26262d) : transparent;
+    border-width: root.cursor || root.entry.contains ? 1px : 0px;
+    border-color: root.cursor ? Theme.ink(#55555e) : root.mark.with-alpha(0.45);
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+
+            LineIcon {
+                width: 18px;
+                height: 18px;
+                icon: root.entry.contains ? LineIcons.check : LineIcons.playlist-add;
+                color: root.entry.contains ? root.mark : area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#8a8a94);
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.entry.name;
+            font-size: 14px * Theme.font-scale;
+            font-weight: root.entry.contains ? 600 : 400;
+            color: Theme.ink(#e6e6ea);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.entry.contains ? @tr("уже здесь · {}", root.entry.count) : root.entry.count;
+            font-size: 12px * Theme.font-scale;
+            color: root.entry.contains ? root.mark : Theme.ink(#6e6e78);
+            vertical-alignment: center;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// «Добавить в плейлист»: список плейлистов и создание нового (в него трек и добавится).
+export component PlaylistPickerPanel inherits DialogOverlay {
+    // Что добавляется: название трека или «5 треков».
+    in property <string> subtitle;
+    in property <[PlaylistRow]> playlists;
+    in-out property <bool> new-open;
+    in-out property <string> new-name;
+    in property <string> new-error;
+    in property <color> accent: #ffffff;
+    in property <bool> accent-dark-text: true;
+    callback pick(int);
+    callback create(string);
+
+    // ↑/↓ - рамка по плейлистам, Enter - добавить в него. Рамка видна после первого нажатия.
+    property <int> cursor: -1;
+    property <length> row-height: 44px;
+
+    key(event) => {
+        if root.playlists.length == 0 {
+            return false;
+        }
+        if event.text == Key.UpArrow {
+            root.cursor = root.cursor <= 0 ? root.playlists.length - 1 : root.cursor - 1;
+            return true;
+        }
+        if event.text == Key.DownArrow {
+            root.cursor = root.cursor < 0 || root.cursor >= root.playlists.length - 1 ? 0 : root.cursor + 1;
+            return true;
+        }
+        if event.text == Key.Return && root.cursor >= 0 {
+            root.pick(root.cursor);
+            return true;
+        }
+        return false;
+    }
+
+    DialogCard {
+        width: min(Dialog.card-width, root.width - 2 * Dialog.side-margin);
+
+        VerticalLayout {
+            DialogHeader {
+                padding: Dialog.padding;
+                padding-top: Dialog.padding-top;
+                padding-bottom: 10px;
+                title: @tr("Добавить в плейлист");
+                subtitle: root.subtitle;
+                close => {
+                    root.close();
+                }
+            }
+
+            // Список во всю ширину карточки: полоса прокрутки - у её края, строки - с полями.
+            VerticalLayout {
+                padding-bottom: 12px;
+                spacing: 4px;
+
+                Inset {
+                    NewPlaylistRow {
+                        editing <=> root.new-open;
+                        name <=> root.new-name;
+                        error: root.new-error;
+                        accent: root.accent;
+                        dark-text: root.accent-dark-text;
+                        create(name) => {
+                            root.create(name);
+                        }
+                    }
+                }
+
+                if root.playlists.length == 0: Text {
+                    height: 56px;
+                    text: @tr("Плейлистов пока нет: создайте первый.");
+                    font-size: 13px * Theme.font-scale;
+                    color: Theme.ink(#7a7a84);
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                if root.playlists.length > 0: ListView {
+                    height: min(root.playlists.length * root.row-height, max(88px, root.height - 2 * Dialog.edge-margin - 220px));
+
+                    // Строка под рамкой - в видимой части.
+                    property <int> cursor-row: root.cursor;
+                    changed cursor-row => {
+                        if self.cursor-row * root.row-height + self.content-y < 0 {
+                            self.content-y = -self.cursor-row * root.row-height;
+                        } else if (self.cursor-row + 1) * root.row-height + self.content-y > self.visible-height {
+                            self.content-y = self.visible-height - (self.cursor-row + 1) * root.row-height;
+                        }
+                    }
+
+                    for entry[index] in root.playlists: Rectangle {
+                        height: root.row-height;
+
+                        PickRow {
+                            x: Dialog.list-inset;
+                            width: parent.width - 2 * Dialog.list-inset;
+                            entry: entry;
+                            cursor: index == root.cursor;
+                            accent: root.accent;
+                            clicked => {
+                                root.pick(index);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

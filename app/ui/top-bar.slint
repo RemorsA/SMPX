@@ -1,0 +1,334 @@
+import { Theme } from "theme.slint";
+
+// Верх окна - одна строка: «назад» (когда список отфильтрован), поле поиска, за ним кнопки
+// настроек и сортировки.
+
+// По чему сортировать список. Подписи - `SortLabels.label`. `natural` - порядок подборки
+// или плейлиста, его нет у главного списка и у поиска.
+export enum SortBy { artist, title, album, track-number, duration, added, natural }
+
+// Порядок списка: поле и направление.
+export struct SortChoice {
+    by: SortBy,
+    descending: bool,
+}
+
+// Значки линией: контуры в поле 24x24.
+export global LineIcons {
+    // Тема в настройках: экран - как в системе, луна - тёмная, солнце - светлая.
+    out property <string> theme-system: "M3 5 H21 V16 H3 Z M9 20 H15 M12 16 V20";
+    out property <string> theme-dark: "M20 14.5 A8 8 0 1 1 9.5 4 A6.5 6.5 0 0 0 20 14.5 Z";
+    out property <string> theme-light: "M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12 Z M12 2 V4 M12 20 V22 M2 12 H4 M20 12 H22 M4.9 4.9 L6.3 6.3 M17.7 17.7 L19.1 19.1 M4.9 19.1 L6.3 17.7 M17.7 6.3 L19.1 4.9";
+    out property <string> search: "M17 11 A6 6 0 1 1 5 11 A6 6 0 1 1 17 11 Z M15.5 15.5 L20 20";
+    // Шестерёнка: восемь зубцов по кругу и отверстие в центре.
+    out property <string> settings: "M10.21 5.34 L10.39 2.84 L13.61 2.84 L13.79 5.34 A6.9 6.9 0 0 1 15.45 6.02 L17.33 4.38 L19.62 6.67 L17.98 8.55 A6.9 6.9 0 0 1 18.66 10.21 L21.16 10.39 L21.16 13.61 L18.66 13.79 A6.9 6.9 0 0 1 17.98 15.45 L19.62 17.33 L17.33 19.62 L15.45 17.98 A6.9 6.9 0 0 1 13.79 18.66 L13.61 21.16 L10.39 21.16 L10.21 18.66 A6.9 6.9 0 0 1 8.55 17.98 L6.67 19.62 L4.38 17.33 L6.02 15.45 A6.9 6.9 0 0 1 5.34 13.79 L2.84 13.61 L2.84 10.39 L5.34 10.21 A6.9 6.9 0 0 1 6.02 8.55 L4.38 6.67 L6.67 4.38 L8.55 6.02 A6.9 6.9 0 0 1 10.21 5.34 Z M15 12 A3 3 0 1 1 9 12 A3 3 0 1 1 15 12 Z";
+    // Строки по убыванию длины и стрелка направления: вверх - по возрастанию, вниз - по убыванию.
+    out property <string> sort-ascending: "M4 6 H13 M4 12 H10 M4 18 H7 M17 19 V5 M14 8 L17 5 L20 8";
+    out property <string> sort-descending: "M4 6 H13 M4 12 H10 M4 18 H7 M17 5 V19 M14 16 L17 19 L20 16";
+    out property <string> check: "M5 12.5 L10 17.5 L19 7";
+    // Галочка вниз: свернуть экран «Сейчас играет».
+    out property <string> collapse: "M6 9 L12 15 L18 9";
+    // «i» в круге: окно «О треке». Точка - отрезок нулевой длины с круглым концом.
+    out property <string> info: "M21 12 A9 9 0 1 1 3 12 A9 9 0 1 1 21 12 Z M12 11 V16.5 M12 7.75 L12 7.8";
+    // Пустой круг: под три точки меню в футере.
+    out property <string> circle: "M21 12 A9 9 0 1 1 3 12 A9 9 0 1 1 21 12 Z";
+    // Стрелка влево: выйти из найденного к полному списку.
+    out property <string> back: "M19 12 H5 M11 6 L5 12 L11 18";
+    // Часы: запрос из истории поиска.
+    out property <string> history: "M21 12 A9 9 0 1 1 3 12 A9 9 0 1 1 21 12 Z M12 7.5 V12 L15 14";
+    out property <string> close: "M7 7 L17 17 M17 7 L7 17";
+    // Закладка: метка с вырезом снизу.
+    out property <string> bookmark: "M7 4 H17 V20 L12 16 L7 20 Z";
+    out property <string> heart: "M12 20 C12 20 3.5 14.5 3.5 9 A4.5 4.5 0 0 1 12 7 A4.5 4.5 0 0 1 20.5 9 C20.5 14.5 12 20 12 20 Z";
+    // Строки списка с плюсом и с минусом: добавить в плейлист, убрать из него.
+    out property <string> playlist-add: "M4 6 H15 M4 11 H15 M4 16 H10 M17 13 V21 M13 17 H21";
+    out property <string> playlist-remove: "M4 6 H15 M4 11 H15 M4 16 H10 M13 17 H21";
+    // Галочка в круге: режим выбора.
+    out property <string> select: "M21 12 A9 9 0 1 1 3 12 A9 9 0 1 1 21 12 Z M8 12.5 L11 15.5 L16.5 9.5";
+    // Две строки с галочками: выбрать все.
+    out property <string> select-all: "M3 7 L5.5 9.5 L10 5 M3 16 L5.5 18.5 L10 14 M13 7.5 H21 M13 16.5 H21";
+    out property <string> trash: "M4 7 H20 M9.5 7 V4.5 H14.5 V7 M6.5 7 L7.5 20 H16.5 L17.5 7 M10.5 11 V16 M13.5 11 V16";
+    out property <string> plus: "M12 5 V19 M5 12 H19";
+    out property <string> up: "M6 15 L12 9 L18 15";
+    out property <string> down: "M6 9 L12 15 L18 9";
+    // Две стрелки по кругу: повтор; с единицей внутри - повтор трека.
+    out property <string> repeat: "M4 11 V9.5 A3.5 3.5 0 0 1 7.5 6 H19 M16 3 L19 6 L16 9 M20 13 V14.5 A3.5 3.5 0 0 1 16.5 18 H5 M8 21 L5 18 L8 15";
+    out property <string> repeat-one: "M4 11 V9.5 A3.5 3.5 0 0 1 7.5 6 H19 M16 3 L19 6 L16 9 M20 13 V14.5 A3.5 3.5 0 0 1 16.5 18 H5 M8 21 L5 18 L8 15 M11 10.5 L12.5 9.5 V14.5";
+    // Две скрещённые стрелки: перемешать.
+    out property <string> shuffle: "M4 7 H7 C10.5 7 13.5 17 17 17 H20 M17.5 14.5 L20 17 L17.5 19.5 M4 17 H7 C8.6 17 9.8 15.6 10.8 13.8 M13.2 10.2 C14.2 8.4 15.4 7 17 7 H20 M17.5 4.5 L20 7 L17.5 9.5";
+    // Стрелка в черту: остановиться после трека.
+    out property <string> stop-after: "M4 12 H15 M11 8 L15 12 L11 16 M19.5 6 V18";
+}
+
+export component LineIcon inherits Path {
+    in property <string> icon;
+    in property <color> color;
+
+    width: 20px;
+    height: 20px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: root.icon;
+    fill: transparent;
+    stroke: root.color;
+    stroke-width: 1.8px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+// Поиск в шапке - кнопка в виде поля: открывает окно поиска. В ней то, по чему отфильтрован
+// список: область («Исполнитель»), если искали по полю, и текст; иначе подсказка.
+// В узком окне (`compact`) области нет, только текст: плашка съедала место у запроса.
+export component SearchButton inherits Rectangle {
+    in property <string> text;
+    in property <string> scope;
+    in property <bool> active;
+    in property <bool> compact;
+    in property <color> accent: #ffffff;
+    callback clicked();
+
+    property <bool> show-scope: root.scope != "" && !root.compact;
+    property <length> scope-width: root.show-scope ? scope-label.preferred-width + 20px : 0px;
+
+    height: Theme.button;
+    border-radius: 10px;
+    background: area.pressed ? Theme.ink(#26262d) : area.has-hover ? Theme.ink(#222228) : Theme.ink(#1f1f25);
+    border-width: 1px;
+    border-color: root.active ? root.accent.transparentize(55%) : Theme.ink(#2c2c34);
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    LineIcon {
+        x: 12px;
+        icon: LineIcons.search;
+        color: root.active ? root.accent.mix(Theme.ink(#ffffff), 0.6) : area.has-hover ? Theme.ink(#d0d0d8) : Theme.ink(#8a8a94);
+    }
+
+    Rectangle {
+        visible: root.show-scope;
+        x: 40px;
+        width: root.scope-width - 6px;
+        height: 24px;
+        border-radius: 6px;
+        background: root.accent.transparentize(80%);
+
+        scope-label := Text {
+            text: root.scope;
+            font-size: 12px * Theme.font-scale;
+            font-weight: 600;
+            color: root.accent.mix(Theme.ink(#ffffff), 0.45);
+        }
+    }
+
+    Text {
+        x: 44px + root.scope-width;
+        width: parent.width - self.x - 12px;
+        text: root.text == "" ? @tr("Поиск по библиотеке") : root.text;
+        font-size: 14px * Theme.font-scale;
+        color: root.text == "" ? Theme.ink(#6e6e78) : Theme.ink(#e6e6ea);
+        overflow: elide;
+    }
+}
+
+// «Назад ко всем трекам»: перед полем поиска, пока список отфильтрован.
+export component BackButton inherits Rectangle {
+    in property <color> accent: #ffffff;
+    callback clicked();
+
+    width: Theme.button;
+    height: Theme.button;
+    border-radius: 10px;
+    background: area.pressed ? Theme.ink(#34343c) : area.has-hover ? Theme.ink(#2a2a32) : transparent;
+
+    LineIcon {
+        icon: LineIcons.back;
+        color: area.has-hover ? Theme.ink(#f0f0f4) : root.accent.mix(Theme.ink(#ffffff), 0.6);
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Tooltip {
+        text: @markdown("\{@tr("Назад ко всем трекам")}");
+    }
+}
+
+// Кнопка настроек справа от поля поиска: значок, фон - только под мышью и при нажатии.
+export component SettingsButton inherits Rectangle {
+    callback clicked();
+
+    width: Theme.button;
+    height: Theme.button;
+    border-radius: 10px;
+    background: area.pressed ? Theme.ink(#34343c) : area.has-hover ? Theme.ink(#2a2a32) : transparent;
+
+    LineIcon {
+        icon: LineIcons.settings;
+        color: area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#a8a8b2);
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Tooltip {
+        text: @markdown("\{@tr("Настройки (Ctrl+,)")}");
+    }
+}
+
+// Подписи сортировки: на кнопке и в окне «Сортировка».
+export global SortLabels {
+    // Как зовётся `natural` у открытого списка: «Как в подборке», «Как в плейлисте».
+    in-out property <string> natural: @tr("Как в подборке");
+
+    public pure function label(by: SortBy) -> string {
+        if by == SortBy.artist {
+            return @tr("Исполнитель");
+        }
+        if by == SortBy.title {
+            return @tr("Название");
+        }
+        if by == SortBy.album {
+            return @tr("Альбом");
+        }
+        if by == SortBy.track-number {
+            return @tr("Номер трека");
+        }
+        if by == SortBy.duration {
+            return @tr("Длительность");
+        }
+        if by == SortBy.natural {
+            return SortLabels.natural;
+        }
+        return @tr("Дата добавления");
+    }
+}
+
+// Кнопка-значок линией, как настройки и сортировка: без рамки, фон - только под мышью и при
+// нажатии, как у кнопок футера (с 28.12.2026, просьба пользователя: как в VS Code).
+export component FrameButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: Theme.button;
+    height: Theme.button;
+    border-radius: 10px;
+    background: !root.enabled ? transparent : area.pressed ? Theme.ink(#34343c) : area.has-hover ? Theme.ink(#2a2a32) : transparent;
+
+    LineIcon {
+        icon: root.icon;
+        color: !root.enabled ? Theme.ink(#4a4a52) : area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#a8a8b2);
+    }
+
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Tooltip {
+        text: @markdown("\{root.tip}");
+    }
+}
+
+// Кнопка сортировки у правого края строки поиска, значок без рамки: открывает окно «Сортировка».
+export component SortButton inherits Rectangle {
+    in property <SortChoice> choice;
+    callback clicked();
+
+    property <string> tip: root.choice.descending ? @tr("Сортировка: {}, по убыванию", SortLabels.label(root.choice.by).to-lowercase()) : @tr("Сортировка: {}, по возрастанию", SortLabels.label(root.choice.by).to-lowercase());
+
+    width: Theme.button;
+    height: Theme.button;
+    border-radius: 10px;
+    background: area.pressed ? Theme.ink(#34343c) : area.has-hover ? Theme.ink(#2a2a32) : transparent;
+
+    LineIcon {
+        icon: root.choice.descending ? LineIcons.sort-descending : LineIcons.sort-ascending;
+        color: area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#a8a8b2);
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Tooltip {
+        text: @markdown("\{root.tip}");
+    }
+}
+
+// Шапка в режиме выбора: «отмена», сколько выбрано, выбрать все, в плейлист, удалить.
+export component SelectionBar inherits HorizontalLayout {
+    in property <string> label;
+    in property <int> count;
+    in property <bool> all-selected;
+    callback cancel();
+    callback toggle-all();
+    callback to-playlist();
+    callback delete();
+
+    spacing: 8px;
+
+    FrameButton {
+        icon: LineIcons.close;
+        tip: @tr("Отменить выбор (Esc)");
+        clicked => {
+            root.cancel();
+        }
+    }
+
+    Text {
+        horizontal-stretch: 1;
+        text: root.label;
+        font-size: 15px * Theme.font-scale;
+        font-weight: 600;
+        color: Theme.ink(#f0f0f4);
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    FrameButton {
+        icon: LineIcons.select-all;
+        tip: root.all-selected ? @tr("Снять выбор со всех") : @tr("Выбрать все");
+        clicked => {
+            root.toggle-all();
+        }
+    }
+
+    FrameButton {
+        icon: LineIcons.playlist-add;
+        tip: @tr("Добавить в плейлист");
+        enabled: root.count > 0;
+        clicked => {
+            root.to-playlist();
+        }
+    }
+
+    FrameButton {
+        icon: LineIcons.trash;
+        tip: @tr("Удалить в корзину");
+        enabled: root.count > 0;
+        clicked => {
+            root.delete();
+        }
+    }
+}
