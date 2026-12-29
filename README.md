@@ -147,7 +147,7 @@ packaging/install-local.sh
 packaging/install-local.sh --uninstall
 ```
 
-Android: `android/build.sh` builds `target/android/smpx.apk` without Gradle. It needs the Android SDK in `$ANDROID_HOME` (default `~/Android/Sdk`) with `platforms;android-36`, `build-tools;37.0.0` and `ndk;30.0.16248370`, the Rust target `aarch64-linux-android`, a JDK, `rsvg-convert` and `python3`. The APK is signed with the key in `$ANDROID_DEBUG_KEYSTORE` (default `~/.android/debug.keystore`).
+Android: `android/build.sh` builds `target/android/smpx.apk` without Gradle. It needs the Android SDK in `$ANDROID_HOME` (default `~/Android/Sdk`) with `platforms;android-36`, `build-tools;37.0.0` and `ndk;30.0.16248370`, the Rust target `aarch64-linux-android`, a JDK, `rsvg-convert` and `python3`. The APK is signed with your own key `$SMPX_KEYSTORE` (default `~/.android/smpx-release.jks`, alias `smpx`; the password is read from `$SMPX_KEYSTORE_PASS`, default `~/.android/smpx-release.pass`, or asked in the terminal). Without it the debug key `~/.android/debug.keystore` is used: such an APK does not install over the release builds.
 
 ## License
 

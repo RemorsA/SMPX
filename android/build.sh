@@ -2,7 +2,7 @@
 # Сборка APK без Gradle и Android Studio:
 #   библиотека Rust (cargo, компоновщик NDK) -> мост к системе на Java (javac, d8) -> манифест,
 #   значки (aapt2) -> classes.dex и .so в APK -> выравнивание (zipalign, страницы 16 КБ)
-#   -> подпись отладочным ключом (apksigner).
+#   -> подпись (apksigner): ключом SMPX, а если его нет - отладочным.
 #
 #   android/build.sh            собрать target/android/smpx.apk
 #   android/build.sh --install  и поставить на подключённый телефон (adb install -r)
@@ -11,8 +11,13 @@
 #
 # Нужны: Android SDK в $ANDROID_HOME (по умолчанию ~/Android/Sdk) с platforms;android-36,
 # build-tools;37.0.0 и ndk;30.0.16248370; цель rustup aarch64-linux-android; JDK (javac - для
-# своего моста android/java и Java-помощника Slint); rsvg-convert и python3. Ключ подписи - $ANDROID_DEBUG_KEYSTORE
-# (по умолчанию ~/.android/debug.keystore), сам скрипт ключ не создаёт.
+# своего моста android/java и Java-помощника Slint); rsvg-convert и python3.
+#
+# Ключ подписи скрипт не создаёт. Ключ SMPX - $SMPX_KEYSTORE (по умолчанию ~/.android/smpx-release.jks,
+# псевдоним $SMPX_KEY_ALIAS, по умолчанию smpx); пароль - из файла $SMPX_KEYSTORE_PASS (по умолчанию
+# ~/.android/smpx-release.pass), нет файла - apksigner спросит его в терминале. Нет ключа SMPX -
+# отладочный $ANDROID_DEBUG_KEYSTORE (по умолчанию ~/.android/debug.keystore): такой APK - только на
+# свой телефон, поверх версии, подписанной ключом SMPX, он не встанет.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -30,7 +35,10 @@ SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
 NDK=${ANDROID_NDK_ROOT:-$SDK/ndk/30.0.16248370}
 BUILD_TOOLS=$SDK/build-tools/37.0.0
 PLATFORM=$SDK/platforms/android-36
-KEYSTORE=${ANDROID_DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}
+RELEASE_KEYSTORE=${SMPX_KEYSTORE:-$HOME/.android/smpx-release.jks}
+RELEASE_ALIAS=${SMPX_KEY_ALIAS:-smpx}
+RELEASE_PASS=${SMPX_KEYSTORE_PASS:-$HOME/.android/smpx-release.pass}
+DEBUG_KEYSTORE=${ANDROID_DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}
 # 30 (Android 11): раньше нет «Доступа ко всем файлам» (MANAGE_EXTERNAL_STORAGE).
 MIN_SDK=30
 TARGET_SDK=36
@@ -84,13 +92,20 @@ with zipfile.ZipFile(apk, "a") as z:
 EOF
 "$BUILD_TOOLS/zipalign" -P 16 -f 4 "$out/unsigned.apk" "$out/aligned.apk"
 
-# 5. Подпись. Ключ отладочный: пароль общеизвестный (android), APK - только на свой телефон.
-if [ ! -f "$KEYSTORE" ]; then
-    echo "нет ключа подписи $KEYSTORE; собран неподписанный $out/aligned.apk" >&2
+# 5. Подпись. Ключ SMPX: пароль ключа у хранилища PKCS12 от keytool тот же, apksigner берёт его сам.
+#    Отладочный: пароль общеизвестный (android).
+if [ -f "$RELEASE_KEYSTORE" ]; then
+    sign=(--ks "$RELEASE_KEYSTORE" --ks-key-alias "$RELEASE_ALIAS")
+    if [ -f "$RELEASE_PASS" ]; then sign+=(--ks-pass "file:$RELEASE_PASS"); fi
+    echo "подпись ключом SMPX: $RELEASE_KEYSTORE"
+elif [ -f "$DEBUG_KEYSTORE" ]; then
+    sign=(--ks "$DEBUG_KEYSTORE" --ks-pass pass:android --key-pass pass:android)
+    echo "подпись отладочным ключом $DEBUG_KEYSTORE: APK только для своего телефона" >&2
+else
+    echo "нет ключа подписи ($RELEASE_KEYSTORE, $DEBUG_KEYSTORE); собран неподписанный $out/aligned.apk" >&2
     exit 2
 fi
-"$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
-    --out "$out/smpx.apk" "$out/aligned.apk"
+"$BUILD_TOOLS/apksigner" sign "${sign[@]}" --out "$out/smpx.apk" "$out/aligned.apk"
 rm -f "$out/unsigned.apk" "$out/aligned.apk" "$out/smpx.apk.idsig"
 ls -l "$out/smpx.apk"
 
