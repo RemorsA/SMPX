@@ -1,6 +1,6 @@
 import { Palette } from "std-widgets.slint";
 import { AudioOutput, SettingsPanel, SoundSystem, SoundSystems } from "settings.slint";
-import { BarChapter, LinkPart, RepeatMode, SeekBar, TextButton, Toast } from "widgets.slint";
+import { BarChapter, EqButton, LinkPart, RepeatButton, RepeatMode, SeekBar, ShuffleButton, TextButton, Toast } from "widgets.slint";
 import { BackButton, SearchButton, SelectionBar, SettingsButton, SortBy, SortButton, SortChoice, SortLabels } from "top-bar.slint";
 import { CatalogKind, CatalogRow, HistoryEntry, SearchPanel, SearchTabKind, SearchTabSetting, TabTrack } from "search.slint";
 import { ConfirmPanel, FolderPanel, PlaylistPickerPanel, PlaylistRow, SortPanel, TrackAction, TrackMenuPanel } from "dialogs.slint";
@@ -941,13 +941,19 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    // Широкое окно: под полосой одна строка - время слева, плашка закладки по центру
-                    // строки (щелчок - все закладки), но не ближе 16 px к времени; закладок нет -
-                    // только время. Плашка выше цифр, поэтому с ней промежутки до полосы и до обложки
-                    // (по 16 px) считаются от неё, без неё - от цифр, поля как в узком окне.
-                    if !root.compact && root.now-time != "": Rectangle {
+                    // Широкое окно: под полосой одна строка - время слева, справа эквалайзер,
+                    // «Перемешать» и повтор (с 29.12.2026, просьба пользователя; значки меньше
+                    // кнопок футера, правый кончается там же, где полоса), плашка закладки по центру
+                    // строки (щелчок - все закладки), но не ближе 16 px к времени и к кнопкам;
+                    // закладок нет - только время. Плашка выше цифр, поэтому с ней промежутки до
+                    // полосы и до обложки (по 16 px) считаются от неё, без неё - от цифр, поля как в
+                    // узком окне. Трека нет - строка остаётся ради кнопок, время пустое.
+                    if !root.compact: time-row := Rectangle {
                         property <length> top: root.has-chapters ? 7px : Theme.android ? 1px : 0px;
                         property <length> bottom: root.has-chapters ? 12px : Theme.android ? 5px : 7px;
+                        property <length> button: Theme.touch ? 40px : 32px;
+                        // Сколько занято с каждого края до видимого: время слева, значки справа.
+                        property <length> side: max(wide-time.width, modes.width - (self.button / 4));
                         height: self.top + 24px + self.bottom;
 
                         wide-time := FooterTime {
@@ -961,8 +967,45 @@ export component AppWindow inherits Window {
                             }
                         }
 
+                        modes := HorizontalLayout {
+                            // Отступ значка внутри кнопки - четверть её стороны: правый значок
+                            // встаёт на край полосы (12 px).
+                            width: 3 * time-row.button + 2 * self.spacing;
+                            height: time-row.button;
+                            x: parent.width - 12px - self.width + time-row.button / 4;
+                            y: parent.top + (24px - time-row.button) / 2;
+                            spacing: 2px;
+
+                            EqButton {
+                                size: time-row.button;
+                                on: root.eq-on;
+                                accent: root.accent;
+                                clicked => {
+                                    root.eq-open = true;
+                                }
+                            }
+
+                            ShuffleButton {
+                                size: time-row.button;
+                                on: root.shuffle;
+                                accent: root.accent;
+                                clicked => {
+                                    root.toggle-shuffle();
+                                }
+                            }
+
+                            RepeatButton {
+                                size: time-row.button;
+                                mode: root.repeat-mode;
+                                accent: root.accent;
+                                clicked => {
+                                    root.cycle-repeat();
+                                }
+                            }
+                        }
+
                         if root.has-chapters: ChapterLabel {
-                            width: min(self.preferred-width, parent.width - 2 * (12px + wide-time.width + 16px));
+                            width: min(self.preferred-width, parent.width - 2 * (12px + parent.side + 16px));
                             x: (parent.width - self.width) / 2;
                             y: parent.top;
                             title: root.chapter-title;
@@ -990,15 +1033,7 @@ export component AppWindow inherits Window {
                         volume <=> root.volume;
                         accent: root.accent;
                         accent-dark-text: root.accent-dark-text;
-                        repeat-mode: root.repeat-mode;
-                        shuffle: root.shuffle;
                         card-color: root.card-color;
-                        cycle-repeat => {
-                            root.cycle-repeat();
-                        }
-                        toggle-shuffle => {
-                            root.toggle-shuffle();
-                        }
                         open-menu => {
                             root.open-current-menu();
                         }
@@ -1137,11 +1172,15 @@ export component AppWindow inherits Window {
             tint: Theme.tint(root.cover-accent);
             repeat-mode: root.repeat-mode;
             shuffle: root.shuffle;
+            eq-on: root.eq-on;
             cycle-repeat => {
                 root.cycle-repeat();
             }
             toggle-shuffle => {
                 root.toggle-shuffle();
+            }
+            open-equalizer => {
+                root.eq-open = true;
             }
             open-menu => {
                 root.open-current-menu();
@@ -1323,11 +1362,6 @@ export component AppWindow inherits Window {
         keep-playing <=> root.keep-playing;
         spectrum-enabled <=> root.spectrum-enabled;
         animations <=> root.animations;
-        eq-on: root.eq-on;
-        eq-preset: root.eq-preset;
-        eq-open => {
-            root.eq-open = true;
-        }
         spectrum-toggled(on) => {
             root.spectrum-toggled(on);
         }
@@ -1363,7 +1397,7 @@ export component AppWindow inherits Window {
         tab-shown(index, on) => {
             root.search-tab-shown(index, on);
         }
-        covered: root.confirm-open || root.folders-open || root.eq-open;
+        covered: root.confirm-open || root.folders-open;
         sync-enabled <=> root.sync-enabled;
         sync-note: root.sync-note;
         sync-status: root.sync-status;
@@ -1496,12 +1530,10 @@ export component AppWindow inherits Window {
         accent: root.accent;
         accent-dark-text: root.accent-dark-text;
 
-        // Открывается из настроек: фокус им возвращает `covered`.
+        // Открывается из футера и с экрана «Сейчас играет»: клавиши - снова главному окну.
         close => {
             root.eq-open = false;
-            if !root.settings-open {
-                keys.focus();
-            }
+            keys.focus();
         }
         toggled(on) => {
             root.eq-toggled(on);

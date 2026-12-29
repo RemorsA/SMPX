@@ -125,6 +125,10 @@ impl App {
         if (old.spectrum, old.animations) != (self.settings.spectrum, self.settings.animations) {
             self.apply_optimization();
         }
+        // Эквалайзер переносится автобэкапом: пришёл другой - сразу в звук и в окно.
+        if old.eq != self.settings.eq {
+            self.apply_eq();
+        }
         self.ui.set_repeat_mode(crate::player_ui::repeat_to_ui(self.settings.repeat));
         // Порядок «Перемешать» - заново, только если режим поменялся: синхронизация приносит
         // настройки после каждой правки на другом устройстве, очередь не должна прыгать.

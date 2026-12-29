@@ -1,4 +1,4 @@
-import { BarChapter, CoverArt, IconButton, Icons, LinkLine, LinkPart, PlayButton, RepeatButton, RepeatMode, SeekBar, SeekButton, ShuffleButton, Visualizer, VolumeButton, VolumeSlider } from "widgets.slint";
+import { BarChapter, CoverArt, EqButton, IconButton, Icons, LinkLine, LinkPart, PlayButton, RepeatButton, RepeatMode, SeekBar, SeekButton, ShuffleButton, Visualizer, VolumeButton, VolumeSlider } from "widgets.slint";
 import { MoreButton } from "track-list.slint";
 import { LineIcon, LineIcons } from "top-bar.slint";
 import { ChapterLabel } from "bookmarks.slint";
@@ -78,6 +78,8 @@ export component NowPlaying inherits Rectangle {
     in property <color> tint: transparent;
     in property <RepeatMode> repeat-mode;
     in property <bool> shuffle;
+    // Эквалайзер включён: кнопка цвета акцента.
+    in property <bool> eq-on;
     // Нижняя граница свайпа вниз (от верха экрана): чуть выше полосы перемотки. Ниже - полоса,
     // кнопки и громкость, их касания свайп не перехватывает.
     // Через `y` раскладок, не `absolute-position`: тот читает размеры предков, а высота свайпа
@@ -90,6 +92,7 @@ export component NowPlaying inherits Rectangle {
     callback close();
     callback cycle-repeat();
     callback toggle-shuffle();
+    callback open-equalizer();
     callback open-menu();
     callback open-bookmarks();
     callback artist-link(string);
@@ -345,6 +348,18 @@ export component NowPlaying inherits Rectangle {
 
                 Rectangle {
                     horizontal-stretch: 1;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+
+                    EqButton {
+                        on: root.eq-on;
+                        accent: root.accent;
+                        clicked => {
+                            root.open-equalizer();
+                        }
+                    }
                 }
 
                 VerticalLayout {

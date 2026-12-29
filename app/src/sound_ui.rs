@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use player_core::equalizer::{EqSettings, Preset};
 use player_core::settings::{AudioDevice, Settings};
-use slint::{ModelRc, SharedString, TimerMode, VecModel};
+use slint::{Model, ModelRc, SharedString, TimerMode, VecModel};
 
 use crate::app::App;
 use crate::i18n::tr;
@@ -24,7 +24,20 @@ const EQ_SAVE_DELAY: Duration = Duration::from_millis(500);
 pub fn show_eq(ui: &AppWindow, eq: &EqSettings) {
     ui.set_eq_on(eq.on);
     ui.set_eq_preset(Preset::ALL.iter().position(|preset| *preset == eq.preset).unwrap_or(0) as i32);
-    ui.set_eq_bands(ModelRc::new(VecModel::from(eq.gains().to_vec())));
+    let gains = eq.gains();
+    // Полосы правятся в той же модели: новая модель пересоздаёт ползунки окна, и тот, что
+    // тянут, теряет мышь после первого шага - двигался только щелчком.
+    let bands = ui.get_eq_bands();
+    match bands.as_any().downcast_ref::<VecModel<f32>>() {
+        Some(model) if model.row_count() == gains.len() => {
+            for (row, &db) in gains.iter().enumerate() {
+                if model.row_data(row) != Some(db) {
+                    model.set_row_data(row, db);
+                }
+            }
+        }
+        _ => ui.set_eq_bands(ModelRc::new(VecModel::from(gains.to_vec()))),
+    }
 }
 
 /// Выход по настройкам: устройство чужой системы (осталось после смены) не действует.

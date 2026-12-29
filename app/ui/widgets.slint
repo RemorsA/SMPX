@@ -1015,7 +1015,8 @@ export component RepeatButton inherits Rectangle {
 
     if root.on: Rectangle {
         x: (parent.width - self.width) / 2;
-        y: parent.height - 7px;
+        // Под значком с зазором 3 px при любой стороне кнопки (у 40 px - как было, 33 px).
+        y: root.size * 0.75 + 3px;
         width: 4px;
         height: 4px;
         border-radius: 2px;
@@ -1059,7 +1060,52 @@ export component ShuffleButton inherits Rectangle {
 
     if root.on: Rectangle {
         x: (parent.width - self.width) / 2;
-        y: parent.height - 7px;
+        // Под значком с зазором 3 px при любой стороне кнопки (у 40 px - как было, 33 px).
+        y: root.size * 0.75 + 3px;
+        width: 4px;
+        height: 4px;
+        border-radius: 2px;
+        background: root.accent.mix(Theme.ink(#ffffff), 0.7);
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Haptics.tick();
+            root.clicked();
+        }
+    }
+
+    Tooltip {
+        text: @markdown("\{root.tip}");
+    }
+}
+
+// Эквалайзер: открывает его окно. Включён - значок цвета акцента с точкой, как у «Перемешать».
+export component EqButton inherits Rectangle {
+    in property <bool> on;
+    in property <color> accent: #ffffff;
+    in property <length> size: Theme.button;
+    callback clicked();
+
+    property <string> tip: root.on ? @tr("Эквалайзер: включён") : @tr("Эквалайзер");
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: area.pressed ? Theme.ink(#34343c) : area.has-hover ? Theme.ink(#2a2a32) : transparent;
+
+    LineIcon {
+        width: root.size / 2;
+        height: root.size / 2;
+        icon: LineIcons.equalizer;
+        color: root.on ? root.accent.mix(Theme.ink(#ffffff), 0.7) : area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#8a8a94);
+    }
+
+    if root.on: Rectangle {
+        x: (parent.width - self.width) / 2;
+        // Под значком с зазором 3 px при любой стороне кнопки (у 40 px - как было, 33 px).
+        y: root.size * 0.75 + 3px;
         width: 4px;
         height: 4px;
         border-radius: 2px;

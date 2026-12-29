@@ -93,13 +93,13 @@ To update, install a newer APK over the old one: the data stays.
 
 **Music folder.** On the first start nothing is scanned until you choose a folder: open **Settings** (the gear at the top right), then **Music folder** → **Choose…**, or type the path. With **Watch for changes** on, new and deleted files show up by themselves.
 
-**Playing.** Click a track. The bottom bar has the seek bar, time (click it to switch to the remaining time), volume, shuffle, previous / next, ±10 seconds and repeat. In a narrow window and on the phone the bar is smaller: tap the cover or the title to open **Now playing**, swipe down or tap the arrow to close it.
+**Playing.** Click a track. The bottom bar has the seek bar, time (click it to switch to the remaining time) with the equalizer, shuffle and repeat on the right of it, then volume, previous / next and ±10 seconds. In a narrow window and on the phone the bar is smaller: tap the cover or the title to open **Now playing**, swipe down or tap the arrow to close it.
 
 **Search.** Tap the search field at the top. Every word of the query matches the beginning of a word in the title, artist, album, genre or year. The tabs below are **History**, **Browse** (artists, albums, genres, years), **Playlists**, **Favorites**, **Most played**, **Recently added** and **Recently played**; the order and the visible tabs are set in the settings. The arrow on the left of the field brings back the whole library.
 
 **Folder playlists.** If the music folder has folders inside (`Music/Rock`, `Music/Soundtracks`), each one is a playlist on the **Playlists** tab with every track from it and its subfolders. There is nothing to create: add or move files and the list follows. Turn it off in **Settings** → **LIBRARY** → **Folder playlists**.
 
-**Equalizer.** **Settings** → **SOUND** → **Equalizer**. Pick a preset or drag the bands (±12 dB); moving a band turns the preset into **Custom**, a double click puts a band back to zero. The equalizer is built into the player, so it sounds the same on Linux and Android with any output. The spectrum under the playing track can be turned off in **OPTIMIZATION** → **Spectrum**.
+**Equalizer.** The button with three sliders next to **Shuffle**: on the right of the time line under the seek bar, or on the **Now playing** screen. Pick a preset or drag the bands (±12 dB); moving a band turns the preset into **Custom**, a double click puts a band back to zero. The equalizer is built into the player, so it sounds the same on Linux and Android with any output, and auto backup carries it to your other devices. The spectrum under the playing track can be turned off in **OPTIMIZATION** → **Spectrum**.
 
 **Track menu.** Right-click a track or press **⋯**: artist and album links, **About track** (all tags, **Edit** to change them and the cover), **Bookmarks**, **Add to favorites**, **Add to playlist**, **Select** (several tracks at once) and **Delete track** (to the trash on Linux).
 
@@ -113,7 +113,7 @@ Don’t Look Any Further by Dennis Edwards (1984)
 Caribbean Queen by Billy Ocean (1984)
 ```
 
-**Auto backup.** **Settings** → **AUTO BACKUP** → **Auto backup to the music folder** (it turns on by itself when you choose the music folder for the first time). The player keeps its data in one file, `smpx-backups/smpx-backup.toml` inside the music folder, and rewrites it as things change. After a reinstall, choose the same music folder: the player takes the data from the file before writing anything. With the music folder synced between a computer and a phone (Syncthing or similar), all devices share this file and the newest state wins. Device-own settings (music folder, volume, sound output, equalizer) are not shared. The folder picker does not show `smpx-backups`; open it with a file manager if you need it.
+**Auto backup.** **Settings** → **AUTO BACKUP** → **Auto backup to the music folder** (it turns on by itself when you choose the music folder for the first time). The player keeps its data in one file, `smpx-backups/smpx-backup.toml` inside the music folder, and rewrites it as things change. After a reinstall, choose the same music folder: the player takes the data from the file before writing anything. With the music folder synced between a computer and a phone (Syncthing or similar), all devices share this file and the newest state wins. Device-own settings (music folder, volume, sound output) are not shared. The folder picker does not show `smpx-backups`; open it with a file manager if you need it.
 
 **Playing with the window closed.** **Settings** → **SOUND** → **Keep playing after the window is closed**. On Linux the player keeps going in the background and stays in the desktop media panel; on Android it keeps playing after the app is swiped away from recent apps.
 

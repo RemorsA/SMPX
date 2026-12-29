@@ -1,4 +1,4 @@
-import { CoverArt, IconButton, Icons, LinkLine, LinkPart, PlayButton, RepeatButton, RepeatMode, SeekButton, ShuffleButton, VolumeButton, VolumeSlider } from "widgets.slint";
+import { CoverArt, IconButton, Icons, LinkLine, LinkPart, PlayButton, SeekButton, VolumeButton, VolumeSlider } from "widgets.slint";
 import { MoreButton } from "track-list.slint";
 import { Motion, Theme } from "theme.slint";
 
@@ -41,8 +41,9 @@ export component FooterTime inherits Rectangle {
 // Футер - нижняя карточка окна: слева «⋯» в кружке (меню играющего трека), обложка и трек, справа
 // громкость и кнопки. Над ним в той же карточке полоса перемотки (`SeekBar` в окне),
 // эквалайзер - фоном в карточке играющего трека. Фон даёт карточка окна.
-// В узком окне (`compact`) - мини-плеер: без кнопки меню, громкости, перемотки на 10 секунд, перемешивания
-// и повтора, а щелчок по обложке и названию открывает экран «Сейчас играет» (`expand`); исполнитель
+// Эквалайзер, «Перемешать» и повтор - не здесь: в широком окне они справа в строке времени под
+// полосой (с 29.12.2026, просьба пользователя), в узком - на экране «Сейчас играет».
+// В узком окне (`compact`) - мини-плеер: без кнопки меню, громкости и перемотки на 10 секунд, а щелчок по обложке и названию открывает экран «Сейчас играет» (`expand`); исполнитель
 // и альбом там - простой текст, не ссылки (ссылки - на экране «Сейчас играет»).
 export component PlayerBar inherits Rectangle {
     in property <bool> compact;
@@ -64,16 +65,12 @@ export component PlayerBar inherits Rectangle {
     // Цвет по обложке играющего трека.
     in property <color> accent: #ffffff;
     in property <bool> accent-dark-text;
-    in property <RepeatMode> repeat-mode;
-    in property <bool> shuffle;
     // Цвет карточки под футером: им залито отверстие пластинки.
     in property <color> card-color: Theme.ink(#1e1e24);
 
     callback toggle-play();
-    callback toggle-shuffle();
     // «⋯» слева от обложки: меню играющего трека.
     callback open-menu();
-    callback cycle-repeat();
     callback previous();
     callback next();
     callback seek-back();
@@ -250,18 +247,6 @@ export component PlayerBar inherits Rectangle {
                 width: 12px;
             }
 
-            if !root.compact: VerticalLayout {
-                alignment: center;
-
-                ShuffleButton {
-                    on: root.shuffle;
-                    accent: root.accent;
-                    clicked => {
-                        root.toggle-shuffle();
-                    }
-                }
-            }
-
             VerticalLayout {
                 alignment: center;
 
@@ -321,19 +306,6 @@ export component PlayerBar inherits Rectangle {
                     enabled: root.can-play;
                     clicked => {
                         root.next();
-                    }
-                }
-            }
-
-            // Повтор - в широком окне; в узком он на экране «Сейчас играет».
-            if !root.compact: VerticalLayout {
-                alignment: center;
-
-                RepeatButton {
-                    mode: root.repeat-mode;
-                    accent: root.accent;
-                    clicked => {
-                        root.cycle-repeat();
                     }
                 }
             }

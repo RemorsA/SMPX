@@ -65,7 +65,7 @@ pub struct Settings {
     /// `equalizer`: до 29.12.2026 переключатель назывался «Эквалайзер».
     #[serde(rename = "equalizer")]
     pub spectrum: bool,
-    /// Эквалайзер звука (раздел «ЗВУК»), таблица `[eq]`.
+    /// Эквалайзер звука (кнопка у «Перемешать»), таблица `[eq]`; переносится автобэкапом.
     pub eq: EqSettings,
     /// Плавное появление окон, выезд экрана «Сейчас играет», смена трека. Выключены - всё сразу.
     pub animations: bool,
@@ -113,8 +113,8 @@ impl Settings {
     /// Общее с другими устройствами из `shared`, своё у этого устройства - отсюда. Своё:
     /// папка с музыкой и слежение за ней, звуковая система и устройство, громкость, работа
     /// после закрытия окна, сам автобэкап, спектр и анимации (телефону послабее они мешают,
-    /// компьютеру - нет), эквалайзер (у наушников и колонок свой звук). Новое поле - общее,
-    /// пока его не добавили сюда.
+    /// компьютеру - нет). Эквалайзер - общий (29.12.2026, просьба пользователя). Новое поле -
+    /// общее, пока его не добавили сюда.
     pub fn with_shared(&self, shared: &Settings) -> Settings {
         Settings {
             music_dir: self.music_dir.clone(),
@@ -125,7 +125,6 @@ impl Settings {
             volume: self.volume,
             sync: self.sync,
             spectrum: self.spectrum,
-            eq: self.eq.clone(),
             animations: self.animations,
             ..shared.clone()
         }
@@ -461,7 +460,8 @@ mod tests {
         };
         let shared = pc.shared();
         assert_eq!((shared.music_dir.as_ref(), shared.audio_system, shared.volume, shared.sync), (None, AudioSystem::Auto, DEFAULT_VOLUME, false));
-        assert!(shared.spectrum && shared.animations && shared.eq == EqSettings::default());
+        assert!(shared.spectrum && shared.animations);
+        assert_eq!((shared.eq.on, shared.eq.preset), (true, Preset::Bass));
         assert!(shared.shuffle && shared.theme == Theme::Light);
 
         let phone = Settings { music_dir: Some(PathBuf::from("/storage/emulated/0/Music")), volume: 55.0, sync: true, ..Settings::default() };
@@ -469,6 +469,7 @@ mod tests {
         assert_eq!(merged.music_dir, phone.music_dir);
         assert_eq!((merged.volume, merged.audio_system, merged.watch_music_dir, merged.keep_playing_on_close), (55.0, AudioSystem::Auto, true, false));
         assert!(merged.shuffle && merged.sync && merged.language == Language::En);
+        assert_eq!(merged.eq, pc.eq);
     }
 
     #[test]
