@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::equalizer::EqSettings;
 use crate::i18n::tr;
 use crate::library::SortOrder;
 use crate::playback::AudioSystem;
@@ -20,6 +21,8 @@ pub struct Settings {
     pub music_dir: Option<PathBuf>,
     /// Следить за изменениями в папке и подхватывать их без перезапуска.
     pub watch_music_dir: bool,
+    /// Папки внутри папки с музыкой - плейлисты на вкладке «Плейлисты» (`folder_lists`).
+    pub folder_playlists: bool,
     /// Порядок списка треков. Старый ключ `queue_sort` (была вкладка «Очередь») при чтении
     /// пропускается и при следующей записи пропадает.
     pub tracks_sort: SortOrder,
@@ -57,9 +60,13 @@ pub struct Settings {
     /// свежее с другого устройства - к себе. Старый ключ `auto_backup` (автокопия по расписанию,
     /// до 27.12.2026) при чтении пропускается.
     pub sync: bool,
-    /// Эквалайзер (полосы спектра) под играющим треком и на экране «Сейчас играет».
-    /// Выключен - спектр не считается, кадры окна реже (раздел «ОПТИМИЗАЦИЯ»).
-    pub equalizer: bool,
+    /// Спектр (полосы) под играющим треком и на экране «Сейчас играет». Выключен - спектр
+    /// не считается, кадры окна реже (раздел «ОПТИМИЗАЦИЯ»). В файле - прежний ключ
+    /// `equalizer`: до 29.12.2026 переключатель назывался «Эквалайзер».
+    #[serde(rename = "equalizer")]
+    pub spectrum: bool,
+    /// Эквалайзер звука (раздел «ЗВУК»), таблица `[eq]`.
+    pub eq: EqSettings,
     /// Плавное появление окон, выезд экрана «Сейчас играет», смена трека. Выключены - всё сразу.
     pub animations: bool,
 }
@@ -80,6 +87,7 @@ impl Default for Settings {
         Self {
             music_dir: None,
             watch_music_dir: true,
+            folder_playlists: true,
             tracks_sort: SortOrder::default(),
             repeat: Repeat::default(),
             shuffle: false,
@@ -94,7 +102,8 @@ impl Default for Settings {
             volume: DEFAULT_VOLUME,
             language: Language::default(),
             sync: false,
-            equalizer: true,
+            spectrum: true,
+            eq: EqSettings::default(),
             animations: true,
         }
     }
@@ -103,8 +112,9 @@ impl Default for Settings {
 impl Settings {
     /// Общее с другими устройствами из `shared`, своё у этого устройства - отсюда. Своё:
     /// папка с музыкой и слежение за ней, звуковая система и устройство, громкость, работа
-    /// после закрытия окна, сам автобэкап, эквалайзер и анимации (телефону послабее они
-    /// мешают, компьютеру - нет). Новое поле - общее, пока его не добавили сюда.
+    /// после закрытия окна, сам автобэкап, спектр и анимации (телефону послабее они мешают,
+    /// компьютеру - нет), эквалайзер (у наушников и колонок свой звук). Новое поле - общее,
+    /// пока его не добавили сюда.
     pub fn with_shared(&self, shared: &Settings) -> Settings {
         Settings {
             music_dir: self.music_dir.clone(),
@@ -114,7 +124,8 @@ impl Settings {
             keep_playing_on_close: self.keep_playing_on_close,
             volume: self.volume,
             sync: self.sync,
-            equalizer: self.equalizer,
+            spectrum: self.spectrum,
+            eq: self.eq.clone(),
             animations: self.animations,
             ..shared.clone()
         }
@@ -306,6 +317,7 @@ impl std::error::Error for SettingsError {}
 mod tests {
     use super::*;
 
+    use crate::equalizer::Preset;
     use crate::library::SortBy;
 
     #[test]
@@ -315,6 +327,7 @@ mod tests {
         let settings = Settings {
             music_dir: Some(PathBuf::from("/srv/music")),
             watch_music_dir: false,
+            folder_playlists: false,
             tracks_sort: SortOrder {
                 by: SortBy::Duration,
                 descending: true,
@@ -335,7 +348,8 @@ mod tests {
             volume: 35.5,
             language: Language::En,
             sync: true,
-            equalizer: false,
+            spectrum: false,
+            eq: EqSettings { on: true, preset: Preset::Custom, custom: vec![3.0, -2.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 12.0] },
             animations: false,
         };
 
@@ -416,6 +430,13 @@ mod tests {
     }
 
     #[test]
+    fn spectrum_keeps_its_old_key() {
+        let settings: Settings = toml::from_str("equalizer = false\n").unwrap();
+        assert!(!settings.spectrum && !settings.eq.on);
+        assert!(toml::to_string(&settings).unwrap().contains("equalizer = false"));
+    }
+
+    #[test]
     fn old_auto_backup_is_skipped() {
         let settings: Settings = toml::from_str("shuffle = true\n[auto_backup]\nschedule = \"daily\"\nhour = 3\n").unwrap();
         assert!(settings.shuffle && !settings.sync);
@@ -433,13 +454,14 @@ mod tests {
             shuffle: true,
             theme: Theme::Light,
             language: Language::En,
-            equalizer: false,
+            spectrum: false,
+            eq: EqSettings { on: true, preset: Preset::Bass, ..EqSettings::default() },
             animations: false,
             ..Settings::default()
         };
         let shared = pc.shared();
         assert_eq!((shared.music_dir.as_ref(), shared.audio_system, shared.volume, shared.sync), (None, AudioSystem::Auto, DEFAULT_VOLUME, false));
-        assert!(shared.equalizer && shared.animations);
+        assert!(shared.spectrum && shared.animations && shared.eq == EqSettings::default());
         assert!(shared.shuffle && shared.theme == Theme::Light);
 
         let phone = Settings { music_dir: Some(PathBuf::from("/storage/emulated/0/Music")), volume: 55.0, sync: true, ..Settings::default() };

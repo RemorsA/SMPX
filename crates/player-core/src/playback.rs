@@ -15,6 +15,7 @@ use rodio::source::SeekError;
 use rodio::{ChannelCount, Decoder, DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, Player, Sample, SampleRate, Source};
 use serde::{Deserialize, Serialize};
 
+use crate::equalizer::{EqControl, Equalizer, Gains};
 use crate::i18n::tr;
 use crate::spectrum::SampleRing;
 
@@ -43,6 +44,8 @@ pub struct Playback {
     /// С этого места начат файл, перемотанный заранее ([`OpenedTrack`]): `Player` ведёт время
     /// от нуля. После перемотки в самом плеере - ноль, там время уже от начала трека.
     offset: Duration,
+    /// Эквалайзер: общий у всех треков, меняется на ходу.
+    eq: EqControl,
 }
 
 impl Default for Playback {
@@ -56,6 +59,7 @@ impl Default for Playback {
             gain: 1.0,
             duration: None,
             offset: Duration::ZERO,
+            eq: EqControl::default(),
         }
     }
 }
@@ -215,7 +219,8 @@ impl Playback {
         if paused {
             player.pause();
         }
-        player.append(Tap::new(source, Arc::clone(&self.ring)));
+        // Спектр - после эквалайзера: полосы показывают то, что слышно.
+        player.append(Tap::new(Equalizer::new(source, self.eq.clone()), Arc::clone(&self.ring)));
         // Старый Player при удалении глушит свой трек.
         self.player = Some(player);
         self.offset = at;
@@ -276,6 +281,12 @@ impl Playback {
         player.try_seek(position)?;
         self.offset = Duration::ZERO;
         Ok(())
+    }
+
+    /// Полосы эквалайзера, дБ; `None` - звук как есть. Играющий трек подхватывает их
+    /// за несколько миллисекунд.
+    pub fn set_equalizer(&self, gains: Option<Gains>) {
+        self.eq.set(gains);
     }
 
     /// Громкость - множитель сэмплов: 0 - тишина, 1 - как в файле.

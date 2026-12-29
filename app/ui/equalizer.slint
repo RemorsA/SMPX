@@ -1,0 +1,224 @@
+import { AccentSwitch, Dialog, DialogCard, DialogOverlay, Select, TextButton } from "widgets.slint";
+import { DialogHeader } from "dialogs.slint";
+import { Haptics, Theme } from "theme.slint";
+
+// Готовые настройки по порядку `equalizer::Preset::ALL`; последняя - «Свой».
+export global EqPresets {
+    out property <[string]> names: [
+        @tr("Сбалансированный"),
+        @tr("Больше низких"),
+        @tr("Больше высоких"),
+        @tr("Басы"),
+        @tr("Чистый"),
+        @tr("Голос"),
+        @tr("Рок"),
+        @tr("Электроника"),
+        @tr("Классика"),
+        @tr("Свой"),
+    ];
+    // Частоты полос под ползунками (`equalizer::FREQUENCIES`).
+    out property <[string]> frequencies: ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+    // Предел полосы, дБ, в обе стороны (`equalizer::MAX_DB`).
+    out property <float> max-db: 12;
+}
+
+// Полоса: вертикальный ползунок, ноль посередине, сверху значение в дБ, снизу частота.
+// Двойной щелчок - в ноль.
+component EqBand inherits Rectangle {
+    in property <float> value;
+    in property <string> label;
+    in property <bool> active;
+    in property <color> accent: #ffffff;
+    callback changed(float);
+
+    property <length> knob: 14px;
+    property <length> top-room: 22px;
+    property <length> bottom-room: 22px;
+    property <length> track: self.height - self.top-room - self.bottom-room;
+    property <length> center-y: self.top-room + self.track / 2;
+    property <length> half: max(1px, self.track / 2 - self.knob / 2);
+    property <length> knob-y: self.center-y - clamp(root.value / EqPresets.max-db, -1, 1) * self.half;
+    property <color> fill: root.active ? root.accent : Theme.ink(#6e6e78);
+
+    function follow(y: length) {
+        let value = round(clamp((root.center-y - y) / root.half, -1, 1) * EqPresets.max-db);
+        if value != root.value {
+            // Ноль и края - щелчок вибрацией.
+            if value == 0 || abs(value) == EqPresets.max-db {
+                Haptics.tick();
+            }
+            root.changed(value);
+        }
+    }
+
+    min-width: 26px;
+
+    Text {
+        y: 0;
+        height: root.top-room;
+        width: parent.width;
+        text: root.value > 0 ? "+\{round(root.value)}" : "\{round(root.value)}";
+        font-size: 11px * Theme.font-scale;
+        color: root.value == 0 ? Theme.ink(#7a7a84) : Theme.ink(#c4c4cc);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    // Линия ползунка.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.top-room + root.knob / 2;
+        width: 4px;
+        height: max(0px, root.track - root.knob);
+        border-radius: 2px;
+        background: Theme.ink(#3a3a44);
+    }
+
+    // Отметка нуля.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.center-y - 0.5px;
+        width: 14px;
+        height: 1px;
+        background: Theme.ink(#55555e);
+    }
+
+    // От нуля до ручки - цветом.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: min(root.center-y, root.knob-y);
+        width: 4px;
+        height: abs(root.knob-y - root.center-y);
+        border-radius: 2px;
+        background: root.fill;
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.knob-y - self.height / 2;
+        width: area.pressed ? root.knob + 4px : root.knob;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.fill;
+    }
+
+    Text {
+        y: parent.height - root.bottom-room;
+        height: root.bottom-room;
+        width: parent.width;
+        text: root.label;
+        font-size: 11px * Theme.font-scale;
+        color: Theme.ink(#8a8a94);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.follow(self.mouse-y);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.follow(self.mouse-y);
+            }
+        }
+        double-clicked => {
+            if root.value != 0 {
+                root.changed(0);
+            }
+        }
+    }
+}
+
+// Окно поверх «Эквалайзер» (открывается из настроек, раздел «ЗВУК»): переключатель, готовые
+// настройки, 10 полос и «Сбросить». Выбор настройки или движение полосы включают эквалайзер.
+export component EqualizerPanel inherits DialogOverlay {
+    in-out property <bool> on;
+    in property <int> preset;
+    in property <[float]> bands;
+    in property <color> accent: #ffffff;
+    in property <bool> accent-dark-text: true;
+    callback toggled(bool);
+    callback preset-picked(int);
+    callback band-changed(int, float);
+    callback reset();
+
+    DialogCard {
+        width: min(560px, root.width - 2 * Dialog.side-margin);
+
+        VerticalLayout {
+            padding: Dialog.padding;
+            padding-top: Dialog.padding-top;
+            spacing: 16px;
+
+            DialogHeader {
+                title: @tr("Эквалайзер");
+                close => {
+                    root.close();
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 16px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.on ? @tr("Включён") : @tr("Выключен");
+                    color: Theme.ink(#e6e6ea);
+                    vertical-alignment: center;
+                }
+
+                AccentSwitch {
+                    checked <=> root.on;
+                    accent: root.accent;
+                    dark-text: root.accent-dark-text;
+                    toggled => {
+                        root.toggled(self.checked);
+                    }
+                }
+            }
+
+            Select {
+                model: EqPresets.names;
+                current-index: root.preset;
+                selected(index) => {
+                    root.preset-picked(index);
+                }
+            }
+
+            HorizontalLayout {
+                min-height: 150px;
+                preferred-height: 240px;
+                max-height: 260px;
+                vertical-stretch: 1;
+                opacity: root.on ? 1 : 0.6;
+
+                for value[index] in root.bands: EqBand {
+                    horizontal-stretch: 1;
+                    value: value;
+                    label: EqPresets.frequencies[index];
+                    active: root.on;
+                    accent: root.accent;
+                    changed(db) => {
+                        root.band-changed(index, db);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+
+                TextButton {
+                    text: @tr("Сбросить");
+                    enabled: root.preset != 0;
+                    clicked => {
+                        root.reset();
+                    }
+                }
+            }
+        }
+    }
+}

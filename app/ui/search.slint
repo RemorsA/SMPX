@@ -405,7 +405,7 @@ component PlaylistItem inherits Rectangle {
             LineIcon {
                 width: 18px;
                 height: 18px;
-                icon: LineIcons.playlist-add;
+                icon: root.entry.folder ? LineIcons.folder : LineIcons.playlist-add;
                 color: Theme.ink(#6e6e78);
             }
         }
@@ -434,6 +434,8 @@ component PlaylistItem inherits Rectangle {
                 height: 28px;
                 border-radius: 6px;
                 background: remove-area.has-hover ? Theme.ink(#34343c) : transparent;
+                // У папки удаления нет; место кнопки остаётся, числа треков - в один столбец.
+                visible: !root.entry.folder;
 
                 LineIcon {
                     width: 16px;

@@ -553,13 +553,13 @@ impl App {
         self.quit_if_idle();
     }
 
-    /// Кадр окна, пока что-то играет или полосы эквалайзера опадают. Эквалайзер выключен
-    /// (раздел «ОПТИМИЗАЦИЯ») - спектр не считается.
+    /// Кадр окна, пока что-то играет или полосы спектра опадают. Спектр выключен
+    /// (раздел «ОПТИМИЗАЦИЯ») - он не считается.
     pub fn frame(&mut self) {
         self.engine_tick();
         let playing = self.playback.is_playing();
-        let equalizer = self.settings.equalizer;
-        if equalizer {
+        let spectrum = self.settings.spectrum;
+        if spectrum {
             if playing {
                 let sample_rate = self.playback.latest_samples(&mut self.samples);
                 self.spectrum.update(&self.samples, sample_rate);
@@ -575,7 +575,7 @@ impl App {
         }
         self.show_time();
 
-        if !playing && (!equalizer || self.spectrum.is_silent()) {
+        if !playing && (!spectrum || self.spectrum.is_silent()) {
             self.ui.set_ticking(false);
         }
     }

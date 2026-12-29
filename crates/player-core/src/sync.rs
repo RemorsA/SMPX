@@ -1,8 +1,15 @@
-//! Синхронизация через папку с музыкой. Каждое устройство пишет то, что у него есть, в свой
-//! файл `smpx-sync-<устройство>.toml` в папке копий (`backup::AUTO_FOLDER`), а саму
-//! папку с музыкой между устройствами переносит Syncthing или похожая программа. Увидел плеер
-//! файл другого устройства с более поздними изменениями (`changed`) - его состояние целиком
-//! заменяет своё («последнее целиком»): без слияния, побеждает устройство, где меняли позже.
+//! Автобэкап в папку с музыкой: один файл `smpx-backup.toml` в папке копий
+//! (`backup::AUTO_FOLDER`) на все устройства, каждое переписывает его своим состоянием. Если
+//! папку с музыкой между устройствами переносит Syncthing или похожая программа, так же
+//! синхронизируются и устройства. Спор - «последнее целиком»: в файле более позднее
+//! состояние (`changed`), чем то, от которого пошли здешние данные, - оно заменяет их целиком.
+//! Устройство, ещё не бравшее данные из файла (свежая установка), сначала берёт их и только
+//! потом пишет своё: пустое состояние новой установки не затирает накопленное.
+//!
+//! Копии спора, которые оставляет программа синхронизации (`smpx-backup.sync-conflict-….toml`),
+//! тоже читаются: побеждает самое позднее состояние, копии удаляются. Прежние файлы по одному
+//! на устройство (`smpx-sync-<устройство>.toml`, до 29.12.2026) один раз сливаются в общий
+//! (`merge`: история, прослушивания, избранное и плейлисты из всех) и удаляются.
 //!
 //! Переносится всё, кроме своего у устройства: настройки (без папки с музыкой, слежения, звука,
 //! громкости, работы после закрытия окна - `Settings::with_shared`), история поиска, избранное,
@@ -24,9 +31,13 @@ use crate::settings::Settings;
 use crate::stats::{Favorites, PlayStats};
 use crate::{playlists, store};
 
-/// Начало имени файла синхронизации, дальше - имя устройства.
-pub const PREFIX: &str = "smpx-sync-";
-/// Метка формата: чужой `.toml` и резервная копия не примутся за файл синхронизации.
+/// Файл автобэкапа в папке копий.
+pub const FILE_NAME: &str = "smpx-backup.toml";
+/// Начало имени файла и его копий спора.
+const STEM: &str = "smpx-backup";
+/// Начало имени прежних файлов, по одному на устройство.
+const LEGACY_PREFIX: &str = "smpx-sync-";
+/// Метка формата: чужой `.toml` и резервная копия не примутся за файл автобэкапа.
 const FORMAT: &str = "smpx-sync";
 const VERSION: u32 = 1;
 const STATE_FILE: &str = "sync.toml";
@@ -44,14 +55,14 @@ pub struct Shared {
     pub playlists: BTreeMap<String, Vec<String>>,
 }
 
-/// Файл устройства в папке синхронизации.
+/// Файл автобэкапа.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SyncFile {
     pub format: String,
     pub version: u32,
-    /// Кто записал: `SyncState::device`.
+    /// Кто записал последним: `SyncState::device`.
     pub device: String,
-    /// Как назвать устройство в окне: имя компьютера, «Android».
+    /// Как назвать это устройство в окне: имя компьютера, «Android».
     pub name: String,
     /// Когда поменялось записанное, миллисекунды Unix: более позднее заменяет более раннее.
     pub changed: u64,
@@ -76,11 +87,11 @@ impl SyncFile {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SyncState {
-    /// Случайное имя устройства в имени его файла.
+    /// Случайное имя устройства: по нему видно, кто записал файл.
     pub device: String,
-    /// Когда поменялось то, что сейчас здесь (своё или принятое с другого устройства),
-    /// миллисекунды Unix. 0 - ещё ни разу не синхронизировалось: включили - данные берутся
-    /// из папки, если там уже есть файл другого устройства.
+    /// От какого состояния файла (его `changed`, миллисекунды Unix) идут здешние данные:
+    /// взяли их из файла или записали туда сами. 0 - ещё ни разу: включили - сначала данные
+    /// берутся из файла, если он есть, и только потом пишется своё.
     pub changed: u64,
 }
 
@@ -90,7 +101,7 @@ impl SyncState {
         store::data_path(STATE_FILE)
     }
 
-    /// Читает своё. Файла нет или имя устройства не годится в имя файла - новое имя
+    /// Читает своё. Файла нет или имя устройства испорчено - новое имя
     /// (сохранится с первой записью `save`).
     pub fn load(path: Option<&Path>) -> Self {
         let mut state: SyncState = path.and_then(|path| store::load(path).ok()).unwrap_or_default();
@@ -137,14 +148,9 @@ pub fn device_name() -> String {
         .unwrap_or_else(|| "Linux".to_owned())
 }
 
-/// Папка синхронизации: папка копий в папке с музыкой.
+/// Папка автобэкапа: папка копий в папке с музыкой.
 pub fn dir(music_dir: Option<&Path>) -> Option<PathBuf> {
     backup::default_dir(music_dir)
-}
-
-/// Имя файла устройства.
-pub fn file_name(device: &str) -> String {
-    format!("{PREFIX}{device}.toml")
 }
 
 /// Пишет файл через временный рядом.
@@ -153,41 +159,131 @@ pub fn write(file: &SyncFile, path: &Path) -> io::Result<()> {
     store::write_atomic(path, &text)
 }
 
-/// Читает файл синхронизации. Чужой, более новой версии или повреждённый - `None`.
+/// Читает файл автобэкапа. Чужой, более новой версии или повреждённый - `None`.
 pub fn read(path: &Path) -> Option<SyncFile> {
     let text = fs::read_to_string(path).ok()?;
     let file: SyncFile = toml::from_str(&text).ok()?;
     (file.format == FORMAT && file.version <= VERSION && !file.device.is_empty()).then_some(file)
 }
 
-/// Файлы других устройств в папке и время их записи: по нему видно, что пришло новое.
-/// Временные файлы (`.tmp`, Syncthing) не подходят по окончанию.
-pub fn others(dir: &Path, device: &str) -> Vec<(PathBuf, SystemTime)> {
-    let own = file_name(device);
+/// Файл автобэкапа или его копия спора от программы синхронизации. Временные файлы (`.tmp`,
+/// скрытые файлы Syncthing) не подходят.
+fn is_backup_name(name: &str) -> bool {
+    name.starts_with(STEM) && name.ends_with(".toml")
+}
+
+fn is_legacy_name(name: &str) -> bool {
+    name.starts_with(LEGACY_PREFIX) && name.ends_with(".toml")
+}
+
+/// Файл автобэкапа и его копии спора со временем записи: поменялось - стоит перечитать.
+/// Папки нет или она не читается - пусто.
+pub fn stamps(dir: &Path) -> Vec<(PathBuf, SystemTime)> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut files: Vec<(PathBuf, SystemTime)> = entries
         .filter_map(Result::ok)
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| name.starts_with(PREFIX) && name.ends_with(".toml") && name != own)
-        })
+        .filter(|entry| entry.file_name().to_str().is_some_and(is_backup_name))
         .filter_map(|entry| Some((entry.path(), entry.metadata().ok()?.modified().ok()?)))
         .collect();
     files.sort();
     files
 }
 
-/// Самое свежее состояние другого устройства (по `changed`, не по времени файла).
-pub fn newest_other(dir: &Path, device: &str) -> Option<SyncFile> {
-    others(dir, device)
-        .iter()
-        .filter_map(|(path, _)| read(path))
-        .filter(|file| file.device != device)
-        .max_by_key(|file| file.changed)
+/// Что лежит в папке автобэкапа.
+#[derive(Debug, Default)]
+pub struct Folder {
+    /// Самое позднее состояние из файла и его копий спора и где оно лежит.
+    pub newest: Option<(PathBuf, SyncFile)>,
+    /// Копии спора, кроме самого файла.
+    pub copies: Vec<PathBuf>,
+    /// Файл или копии есть, но ни один не прочитался: писать поверх нельзя - затрётся то,
+    /// что не удалось прочитать.
+    pub unreadable: bool,
+    /// Прежние файлы устройств, которые прочитались, - для слияния.
+    pub legacy: Vec<SyncFile>,
+    /// Все прежние файлы: после слияния удаляются.
+    pub legacy_paths: Vec<PathBuf>,
+}
+
+impl Folder {
+    /// Есть ли что взять: файл или прежние файлы.
+    pub fn has_data(&self) -> bool {
+        self.newest.is_some() || !self.legacy.is_empty()
+    }
+
+    /// Самое позднее состояние: из файла, а без него - из прежних файлов. Для вопроса
+    /// «Восстановить из автобэкапа?».
+    pub fn latest(&self) -> Option<&SyncFile> {
+        self.newest.as_ref().map(|(_, file)| file).or_else(|| self.legacy.iter().max_by_key(|file| file.changed))
+    }
+}
+
+/// Читает папку автобэкапа. Папки нет - пусто; не читается - ошибка (писать нельзя).
+pub fn scan(dir: &Path) -> io::Result<Folder> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Folder::default()),
+        Err(err) => return Err(err),
+    };
+    let mut folder = Folder::default();
+    let mut backups = Vec::new();
+    for entry in entries.filter_map(Result::ok) {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if is_backup_name(&name) {
+            if name != FILE_NAME {
+                folder.copies.push(entry.path());
+            }
+            backups.push(entry.path());
+        } else if is_legacy_name(&name) {
+            folder.legacy_paths.push(entry.path());
+        }
+    }
+    backups.sort();
+    folder.copies.sort();
+    folder.legacy_paths.sort();
+    let read_back: Vec<(PathBuf, SyncFile)> = backups.iter().filter_map(|path| Some((path.clone(), read(path)?))).collect();
+    folder.unreadable = !backups.is_empty() && read_back.is_empty();
+    // При равном `changed` - сам файл, не копия.
+    folder.newest = read_back
+        .into_iter()
+        .max_by_key(|(path, file)| (file.changed, path.file_name().is_some_and(|name| name == FILE_NAME)));
+    folder.legacy = folder.legacy_paths.iter().filter_map(|path| read(path)).collect();
+    Ok(folder)
+}
+
+/// Сливает состояния, первое - самое позднее: настройки - из него, история поиска,
+/// прослушивания, избранное и плейлисты - из всех (у одинаковых - из более позднего).
+pub fn merge(states: &[&Shared]) -> Shared {
+    let Some((first, rest)) = states.split_first() else {
+        return Shared::default();
+    };
+    let mut merged = (*first).clone();
+    for other in rest {
+        merged.search_history.merge(&other.search_history);
+        merged.plays.merge(&other.plays);
+        merged.favorites.merge(&other.favorites);
+        for (name, paths) in &other.playlists {
+            merged.playlists.entry(name.clone()).or_insert_with(|| paths.clone());
+        }
+    }
+    merged
+}
+
+/// Удаляет файлы автобэкапа, которые больше не нужны (копии спора, прежние файлы устройств).
+/// Уже удалённый - не ошибка.
+pub fn remove_files(paths: &[PathBuf]) -> io::Result<()> {
+    for path in paths {
+        match fs::remove_file(path) {
+            Ok(()) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
 }
 
 /// Путь трека от папки с музыкой; трек вне её - как есть.
@@ -326,7 +422,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let state = SyncState { device: "pc".to_owned(), changed: 0 };
         let file = SyncFile::new(&state, 1_000, shared.clone());
-        let path = folder.path().join(file_name("pc"));
+        let path = folder.path().join(FILE_NAME);
         write(&file, &path).unwrap();
         let read_back = read(&path).unwrap();
         assert_eq!(read_back, file);
@@ -363,26 +459,95 @@ mod tests {
         assert_eq!(collect(&phone, phone_music).unwrap(), read_back.shared);
     }
 
-    #[test]
-    fn newest_other_device_wins_and_own_file_is_skipped() {
-        let folder = tempfile::tempdir().unwrap();
-        let put = |device: &str, changed: u64| {
-            let state = SyncState { device: device.to_owned(), changed: 0 };
-            write(&SyncFile::new(&state, changed, Shared::default()), &folder.path().join(file_name(device))).unwrap();
-        };
-        assert!(newest_other(folder.path(), "me").is_none());
-        put("me", 900);
-        put("pc", 500);
-        put("phone", 700);
-        fs::write(folder.path().join(format!("{PREFIX}junk.toml")), "x = 1\n").unwrap();
-        fs::write(folder.path().join(format!("{PREFIX}tmp.toml.tmp")), "x = 1\n").unwrap();
+    fn shared_with(query: &str, plays: &[(&str, u32)]) -> Shared {
+        let mut shared = Shared::default();
+        shared.search_history.push(&Query::Text(query.to_owned()));
+        for (path, count) in plays {
+            for second in 0..*count {
+                shared.plays.record(Path::new(path), at(u64::from(second) + 1));
+            }
+        }
+        shared
+    }
 
-        let others = others(folder.path(), "me");
-        assert_eq!(others.len(), 3);
-        assert!(others.iter().all(|(path, _)| path.file_name().unwrap() != file_name("me").as_str()));
-        let newest = newest_other(folder.path(), "me").unwrap();
-        assert_eq!((newest.device.as_str(), newest.changed), ("phone", 700));
-        assert!(newest_other(&folder.path().join("absent"), "me").is_none());
+    fn put(path: &Path, device: &str, changed: u64, shared: Shared) {
+        let state = SyncState { device: device.to_owned(), changed: 0 };
+        write(&SyncFile::new(&state, changed, shared), path).unwrap();
+    }
+
+    #[test]
+    fn newest_state_wins_among_the_file_and_conflict_copies() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let empty = scan(dir).unwrap();
+        assert!(!empty.has_data() && !empty.unreadable && empty.latest().is_none());
+        assert!(scan(&dir.join("absent")).unwrap().newest.is_none());
+
+        put(&dir.join(FILE_NAME), "pc", 500, Shared::default());
+        let copy = dir.join("smpx-backup.sync-conflict-20261229-130445-ABCDEFG.toml");
+        put(&copy, "phone", 700, shared_with("кино", &[]));
+        fs::write(dir.join("smpx-backup.toml.tmp"), "x = 1\n").unwrap();
+        fs::write(dir.join(".syncthing.smpx-backup.toml.tmp"), "x = 1\n").unwrap();
+        assert_eq!(stamps(dir).len(), 2);
+
+        let found = scan(dir).unwrap();
+        let (path, newest) = found.newest.as_ref().unwrap();
+        assert_eq!((path, newest.device.as_str(), newest.changed), (&copy, "phone", 700));
+        assert_eq!(found.copies, std::slice::from_ref(&copy));
+
+        // Равное время - сам файл.
+        put(&copy, "phone", 500, Shared::default());
+        assert_eq!(scan(dir).unwrap().newest.unwrap().0, dir.join(FILE_NAME));
+
+        remove_files(&[copy.clone(), copy.clone()]).unwrap();
+        assert_eq!(stamps(dir).len(), 1);
+    }
+
+    #[test]
+    fn unreadable_file_is_not_written_over() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join(FILE_NAME), "format = \"smpx-sync\"\nversion = 99\n").unwrap();
+        let found = scan(folder.path()).unwrap();
+        assert!(found.unreadable && found.newest.is_none() && !found.has_data());
+    }
+
+    #[test]
+    fn legacy_device_files_merge_into_one_state() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        // Как у пользователя 29.12.2026: позже всех - свежая установка с пустой историей.
+        let mut old = shared_with("кино", &[("a.mp3", 3), ("b.mp3", 1)]);
+        old.playlists.insert("Дорога".to_owned(), vec!["a.mp3".to_owned()]);
+        old.favorites.set(Path::new("a.mp3"), true, at(10));
+        put(&dir.join("smpx-sync-0000000000000001.toml"), "phone", 100, old);
+        put(&dir.join("smpx-sync-0000000000000002.toml"), "pc", 200, shared_with("дорога", &[("a.mp3", 5)]));
+        let mut fresh = Shared::default();
+        fresh.settings.shuffle = true;
+        put(&dir.join("smpx-sync-0000000000000003.toml"), "new", 300, fresh);
+        fs::write(dir.join("smpx-sync-0000000000000003.sync-conflict-20261229-130445-X.toml"), "junk").unwrap();
+
+        let found = scan(dir).unwrap();
+        assert!(found.newest.is_none() && found.has_data());
+        assert_eq!((found.legacy.len(), found.legacy_paths.len()), (3, 4));
+        assert_eq!(found.latest().unwrap().device, "new");
+
+        let mut legacy = found.legacy.clone();
+        legacy.sort_by_key(|file| std::cmp::Reverse(file.changed));
+        let states: Vec<&Shared> = legacy.iter().map(|file| &file.shared).collect();
+        let merged = merge(&states);
+        assert!(merged.settings.shuffle, "настройки - из самого позднего");
+        assert_eq!(merged.search_history.queries, [Query::Text("дорога".to_owned()), Query::Text("кино".to_owned())]);
+        let mut tracks = [
+            crate::library::Track { path: "a.mp3".into(), ..Default::default() },
+            crate::library::Track { path: "b.mp3".into(), ..Default::default() },
+        ];
+        merged.plays.stamp(&mut tracks);
+        assert_eq!((tracks[0].plays, tracks[1].plays), (5, 1), "больший счёт, не сумма");
+        assert!(merged.favorites.contains(Path::new("a.mp3")));
+        assert_eq!(merged.playlists["Дорога"], ["a.mp3"]);
+
+        remove_files(&found.legacy_paths).unwrap();
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
     }
 
     #[test]

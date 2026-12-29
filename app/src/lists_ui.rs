@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
 
+use player_core::folder_lists;
 use player_core::playlists::{self, PlaylistError};
 use player_core::search::{self, Collection, Query};
 use player_core::{bookmarks, stats};
@@ -138,6 +139,8 @@ impl App {
     /// Плейлисты, в имени которых есть все набранные слова: вкладка «Плейлисты» и окно выбора.
     /// Подсветка «уже здесь» - у плейлистов, где есть все треки открытого окна
     /// «Добавить в плейлист» (`picker_paths`); на вкладке окна поиска подсветки нет.
+    /// На вкладке за своими плейлистами - папки внутри папки с музыкой (`folder_lists`),
+    /// если это включено в настройках; в окне выбора их нет: в папку трек не добавить.
     pub(crate) fn show_playlists(&mut self, typed: &str) {
         let names = match &self.playlists_dir {
             Some(dir) => playlists::list(dir).unwrap_or_else(|err| {
@@ -146,19 +149,33 @@ impl App {
             }),
             None => Vec::new(),
         };
-        let picking = self.ui.get_picker_open() && !self.picker_paths.is_empty();
+        let in_picker = self.ui.get_picker_open();
+        let picking = in_picker && !self.picker_paths.is_empty();
         let words = search::words(typed);
-        self.playlist_rows = names.into_iter().filter(|name| search::has_words(&search::words(name), &words)).collect();
-        let rows: Vec<PlaylistRow> = self
-            .playlist_rows
-            .iter()
-            .map(|name| {
-                let paths = self.playlists_dir.as_ref().and_then(|dir| playlists::load(dir, name).ok()).unwrap_or_default();
-                let count = playlists::indices(&self.tracks, &paths).len();
-                let contains = picking && self.picker_paths.iter().all(|path| paths.contains(path));
-                PlaylistRow { name: name.as_str().into(), count: text::tracks_label(count).into(), contains }
-            })
-            .collect();
+        let wanted = |name: &str| search::has_words(&search::words(name), &words);
+        let mut rows = Vec::new();
+        self.playlist_rows.clear();
+        for name in names.into_iter().filter(|name| wanted(name)) {
+            let paths = self.playlists_dir.as_ref().and_then(|dir| playlists::load(dir, &name).ok()).unwrap_or_default();
+            let count = playlists::indices(&self.tracks, &paths).len();
+            let contains = picking && self.picker_paths.iter().all(|path| paths.contains(path));
+            rows.push(PlaylistRow { name: name.as_str().into(), count: text::tracks_label(count).into(), contains, folder: false });
+            self.playlist_rows.push(Query::Playlist(name));
+        }
+        if !in_picker
+            && self.settings.folder_playlists
+            && let Some(music_dir) = &self.settings.music_dir
+        {
+            for list in folder_lists::lists(&self.tracks, music_dir).into_iter().filter(|list| wanted(&list.name)) {
+                rows.push(PlaylistRow {
+                    name: list.name.as_str().into(),
+                    count: text::tracks_label(list.count).into(),
+                    contains: false,
+                    folder: true,
+                });
+                self.playlist_rows.push(Query::Folder(list.name));
+            }
+        }
         self.ui.set_playlists(ModelRc::from(Rc::new(VecModel::from(rows))));
     }
 
@@ -181,7 +198,7 @@ impl App {
 
     /// Выбрали плейлист в окне «Добавить в плейлист».
     pub fn pick_playlist(&mut self, row: usize) {
-        if let Some(name) = self.playlist_rows.get(row).cloned() {
+        if let Some(Query::Playlist(name)) = self.playlist_rows.get(row).cloned() {
             self.add_to_playlist(&name);
         }
     }
@@ -247,7 +264,7 @@ impl App {
     /// Крестик у плейлиста на вкладке: файл плейлиста удаляется насовсем (не в корзину),
     /// треки остаются на месте.
     pub fn delete_playlist(&mut self, row: usize) {
-        let (Some(name), Some(dir)) = (self.playlist_rows.get(row).cloned(), self.playlists_dir.clone()) else {
+        let (Some(Query::Playlist(name)), Some(dir)) = (self.playlist_rows.get(row).cloned(), self.playlists_dir.clone()) else {
             return;
         };
         if let Err(err) = playlists::delete(&dir, &name) {

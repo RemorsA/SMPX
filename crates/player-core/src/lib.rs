@@ -3,6 +3,8 @@ pub mod added;
 pub mod backup;
 pub mod bookmarks;
 pub mod cover;
+pub mod equalizer;
+pub mod folder_lists;
 pub mod folders;
 pub mod i18n;
 pub mod library;

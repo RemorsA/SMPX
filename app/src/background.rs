@@ -95,6 +95,7 @@ impl App {
         self.queue = queue;
         self.queue_query = handover.queue_query;
         self.playback = handover.playback;
+        self.playback.set_equalizer(self.settings.eq.active());
         match handover.waiting {
             // Трек не успел открыться: открывается заново с того же места. Звук выключается
             // после: «играть» его включает.

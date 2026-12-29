@@ -2,6 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { AccentSwitch, CloseButton, Dialog, DialogCard, DialogTitle, Select, TextButton } from "widgets.slint";
 import { LineIcon, LineIcons } from "top-bar.slint";
 import { SearchTabKind, SearchTabSetting, SearchTabs } from "search.slint";
+import { EqPresets } from "equalizer.slint";
 import { Theme, ThemeChoice } from "theme.slint";
 
 // Поле, кнопки папки и выпадающие списки - свои, одной высоты и скругления (с 28.12.2026,
@@ -147,6 +148,65 @@ component SectionTitle inherits Text {
     font-weight: 600;
     letter-spacing: 1px;
     color: Theme.ink(#7a7a84);
+}
+
+// Строка, которая открывает своё окно: название и пояснение слева, справа - поле, как у
+// выпадающего списка, с тем, что выбрано сейчас.
+component OpenRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <string> value;
+    callback clicked();
+
+    spacing: 16px;
+
+    VerticalLayout {
+        spacing: 2px;
+        alignment: center;
+
+        Text {
+            text: root.title;
+            color: Theme.ink(#e6e6ea);
+            wrap: word-wrap;
+        }
+
+        if root.note != "": Text {
+            text: root.note;
+            font-size: 12px * Theme.font-scale;
+            color: Theme.ink(#7a7a84);
+            wrap: word-wrap;
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+
+        Rectangle {
+            width: 160px;
+            height: 36px;
+            border-radius: 10px;
+            background: area.pressed ? Theme.ink(#34343c) : area.has-hover ? Theme.ink(#2e2e36) : Theme.ink(#26262d);
+            border-width: 1px;
+            border-color: Theme.ink(#34343c);
+
+            Text {
+                x: 14px;
+                width: parent.width - 2 * self.x;
+                text: root.value;
+                font-size: 13px * Theme.font-scale;
+                color: Theme.ink(#e6e6ea);
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            area := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.clicked();
+                }
+            }
+        }
+    }
 }
 
 // Строка с переключателем: название и пояснение слева, переключатель справа.
@@ -445,6 +505,7 @@ component TabOrderRow inherits Rectangle {
 export component SettingsPanel inherits Rectangle {
     in-out property <string> music-dir-input;
     in-out property <bool> watch-enabled;
+    in-out property <bool> folder-lists-enabled;
     in property <bool> picking-folder;
     in property <string> error;
     // Под полем папки: сколько треков или как идёт скан. Синхронизация - скан заново по кнопке.
@@ -459,9 +520,13 @@ export component SettingsPanel inherits Rectangle {
     in-out property <int> language;
     in-out property <bool> spin-cover;
     in-out property <bool> keep-playing;
-    // «Оптимизация»: эквалайзер и анимации.
-    in-out property <bool> equalizer;
+    // «Оптимизация»: спектр и анимации.
+    in-out property <bool> spectrum-enabled;
     in-out property <bool> animations;
+    // Эквалайзер: включён ли и какая настройка (номер в `EqPresets.names`); сам - в своём окне.
+    in property <bool> eq-on;
+    in property <int> eq-preset;
+    callback eq-open();
     // Звуковая система, какие есть, устройства выбранной (без «По умолчанию»: та строка всегда
     // первая) и выбранное: пустой `audio-output` - по умолчанию.
     in property <SoundSystem> audio-system;
@@ -478,7 +543,7 @@ export component SettingsPanel inherits Rectangle {
     callback language-picked(int);
     callback spin-cover-toggled(bool);
     callback keep-playing-toggled(bool);
-    callback equalizer-toggled(bool);
+    callback spectrum-toggled(bool);
     callback animations-toggled(bool);
     callback audio-system-picked(SoundSystem);
     callback audio-output-picked(string);
@@ -486,6 +551,7 @@ export component SettingsPanel inherits Rectangle {
     callback pick-folder();
     callback folder-entered(string);
     callback watch-toggled(bool);
+    callback folder-lists-toggled(bool);
     // Переставить вкладку поиска: откуда и куда (номера в `search-tabs`).
     callback move-tab(int, int);
     // Показать или скрыть вкладку поиска (номер в `search-tabs`).
@@ -549,7 +615,7 @@ export component SettingsPanel inherits Rectangle {
         ] },
     ];
 
-    // Поверх открыто подтверждение или выбор папки: закрылось - клавиши снова у настроек.
+    // Поверх открыто подтверждение, выбор папки или эквалайзер: закрылось - клавиши снова у настроек.
     in property <bool> covered;
 
     background: Dialog.backdrop;
@@ -708,6 +774,17 @@ export component SettingsPanel inherits Rectangle {
                             }
                         }
 
+                        SwitchRow {
+                            title: @tr("Плейлисты по папкам");
+                            note: @tr("Папки внутри папки с музыкой показываются на вкладке «Плейлисты»");
+                            checked <=> root.folder-lists-enabled;
+                            accent: root.accent;
+                            dark-text: root.accent-dark-text;
+                            toggled(on) => {
+                                root.folder-lists-toggled(on);
+                            }
+                        }
+
                         if root.error != "": Text {
                             text: root.error;
                             font-size: 12px * Theme.font-scale;
@@ -766,13 +843,13 @@ export component SettingsPanel inherits Rectangle {
                         }
 
                         SwitchRow {
-                            title: @tr("Эквалайзер");
+                            title: @tr("Спектр");
                             note: @tr("Полосы спектра под играющим треком и на экране «Сейчас играет»");
-                            checked <=> root.equalizer;
+                            checked <=> root.spectrum-enabled;
                             accent: root.accent;
                             dark-text: root.accent-dark-text;
                             toggled(on) => {
-                                root.equalizer-toggled(on);
+                                root.spectrum-toggled(on);
                             }
                         }
 
@@ -864,7 +941,7 @@ export component SettingsPanel inherits Rectangle {
                             }
                         }
 
-                        // На телефоне от раздела - только игра после закрытия.
+                        // На телефоне от раздела - эквалайзер и игра после закрытия.
                         if Theme.android: VerticalLayout {
                             spacing: 12px;
 
@@ -874,6 +951,15 @@ export component SettingsPanel inherits Rectangle {
 
                             SectionTitle {
                                 text: @tr("ЗВУК");
+                            }
+                        }
+
+                        OpenRow {
+                            title: @tr("Эквалайзер");
+                            note: @tr("Подстраивает звук по частотам");
+                            value: root.eq-on ? EqPresets.names[root.eq-preset] : @tr("Выключен");
+                            clicked => {
+                                root.eq-open();
                             }
                         }
 

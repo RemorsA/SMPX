@@ -11,7 +11,7 @@ use std::rc::Rc;
 use player_core::library::{self, SortBy, SortOrder};
 use player_core::search::{self, CatalogEntry, Collection, Field, Query, SearchIndex, artist_pieces};
 use player_core::settings::{SearchTab, Settings};
-use player_core::{playlists, stats};
+use player_core::{folder_lists, playlists, stats};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, Confirm};
@@ -50,6 +50,10 @@ impl App {
             Query::Text(_) | Query::Field(..) => self.index.find(query),
             Query::Collection(kind) => stats::collection(&self.tracks, &self.favorites, *kind),
             Query::Playlist(name) => self.playlist_tracks(name),
+            Query::Folder(name) => match &self.settings.music_dir {
+                Some(music_dir) => folder_lists::tracks_of(&self.tracks, music_dir, name),
+                None => Vec::new(),
+            },
         };
         library::sort_indices(&self.tracks, &mut found, self.history.sort_for(query));
         found
@@ -169,6 +173,7 @@ impl App {
         let natural = match &self.query {
             Some(Query::Collection(_)) => Some(tr("Как в подборке", "As in the collection")),
             Some(Query::Playlist(_)) => Some(tr("Как в плейлисте", "As in the playlist")),
+            Some(Query::Folder(_)) => Some(tr("Как в папке", "As in the folder")),
             _ => None,
         };
         if let Some(label) = natural {
@@ -345,10 +350,10 @@ impl App {
         }
     }
 
-    /// Плейлист на вкладке «Плейлисты»: список становится плейлистом.
+    /// Плейлист или папка на вкладке «Плейлисты»: список становится ими.
     pub fn open_playlist(&mut self, row: usize) {
-        if let Some(name) = self.playlist_rows.get(row).cloned() {
-            self.apply_query(Some(Query::Playlist(name)));
+        if let Some(query) = self.playlist_rows.get(row).cloned() {
+            self.apply_query(Some(query));
         }
     }
 
@@ -512,13 +517,14 @@ fn query_label(query: &Query) -> String {
     }
 }
 
-/// Плашка области у запроса: поле, «Подборка», «Плейлист»; у текста пусто.
+/// Плашка области у запроса: поле, «Подборка», «Плейлист», «Папка»; у текста пусто.
 fn query_scope(query: &Query) -> &'static str {
     match query {
         Query::Text(_) => "",
         Query::Field(field, _) => scope_label(*field),
         Query::Collection(_) => tr("Подборка", "Collection"),
         Query::Playlist(_) => tr("Плейлист", "Playlist"),
+        Query::Folder(_) => tr("Папка", "Folder"),
     }
 }
 

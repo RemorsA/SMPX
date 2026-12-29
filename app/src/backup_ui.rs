@@ -25,9 +25,9 @@ impl App {
         backup::default_dir(self.settings.music_dir.as_deref())
     }
 
-    /// Папку с музыкой выбрали впервые (свежая установка), автобэкап выключен: в папке есть файл
-    /// другого устройства - предложить восстановить из него; нет - автобэкап включается сам и
-    /// пишет свой файл (просьба пользователя 29.12.2026). Папка читается в фоне.
+    /// Папку с музыкой выбрали впервые (свежая установка), автобэкап выключен: в папке есть
+    /// автобэкап - предложить восстановить из него; нет - автобэкап включается сам и пишет файл
+    /// (просьба пользователя 29.12.2026). Папка читается в фоне.
     pub(crate) fn offer_found_backup(&mut self) {
         let Some(dir) = self.backup_dir() else {
             return;
@@ -35,14 +35,18 @@ impl App {
         if self.settings.sync {
             return;
         }
-        let device = self.sync_state.device.clone();
         thread::spawn(move || {
-            let other = player_core::sync::newest_other(&dir, &device);
-            in_main_thread(move |app| match other {
+            // Папка не читается - не включать: включится - запишет своё поверх непрочитанного.
+            let Ok(folder) = player_core::sync::scan(&dir) else {
+                return;
+            };
+            let found = folder.latest().cloned();
+            let unreadable = folder.unreadable;
+            in_main_thread(move |app| match found {
                 // Пока читалась папка, пользователь мог уже сам открыть что-то поверх.
-                Some(other) if !app.ui.get_confirm_open() => app.offer_sync(other),
+                Some(other) if !app.ui.get_confirm_open() => app.offer_sync(&other),
                 Some(_) => {}
-                None if !app.settings.sync => {
+                None if !app.settings.sync && !unreadable => {
                     app.sync_toggled(true);
                     app.notify(tr("Автобэкап включён", "Auto backup is on"));
                 }
@@ -118,7 +122,7 @@ impl App {
         self.apply_theme();
         self.ui.set_spin_cover(self.settings.spin_cover);
         self.ui.set_keep_playing(self.settings.keep_playing_on_close);
-        if (old.equalizer, old.animations) != (self.settings.equalizer, self.settings.animations) {
+        if (old.spectrum, old.animations) != (self.settings.spectrum, self.settings.animations) {
             self.apply_optimization();
         }
         self.ui.set_repeat_mode(crate::player_ui::repeat_to_ui(self.settings.repeat));
@@ -149,6 +153,7 @@ impl App {
                 library::sort_tracks(&mut self.tracks, self.settings.tracks_sort);
                 self.library_changed();
             }
+            self.ui.set_folder_lists_enabled(self.settings.folder_playlists);
             if old.watch_music_dir != self.settings.watch_music_dir {
                 self.ui.set_watch_enabled(self.settings.watch_music_dir);
                 self.restart_watcher();

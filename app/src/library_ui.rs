@@ -117,6 +117,15 @@ impl App {
         self.restart_watcher();
     }
 
+    /// «Плейлисты по папкам»: вкладка «Плейлисты» перестраивается сразу.
+    pub fn set_folder_lists(&mut self, on: bool) {
+        self.ui.set_settings_error(SharedString::new());
+        self.settings.folder_playlists = on;
+        self.save_settings();
+        let filter = self.search_filter();
+        self.show_playlists(&filter);
+    }
+
     pub(crate) fn save_settings(&self) {
         let Some(path) = &self.settings_path else {
             return;
@@ -142,6 +151,7 @@ impl App {
     pub fn apply_library(&mut self) {
         let access = self.check_file_access();
         self.ui.set_watch_enabled(self.settings.watch_music_dir);
+        self.ui.set_folder_lists_enabled(self.settings.folder_playlists);
         // Другая папка - другая библиотека: поиск и очередь с начала.
         self.tracks.clear();
         self.query = None;

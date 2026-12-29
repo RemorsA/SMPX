@@ -1,20 +1,31 @@
-//! Раздел «Звук» в настройках: звуковая система, устройство в ней и игра после закрытия окна.
+//! Раздел «Звук» в настройках: звуковая система, устройство в ней, эквалайзер и игра после
+//! закрытия окна.
 
 use player_core::playback::{
     AudioSystem, DefaultWatch, Output, OutputDevice, available_systems, output_devices,
 };
 use std::time::{Duration, Instant};
 
+use player_core::equalizer::{EqSettings, Preset};
 use player_core::settings::{AudioDevice, Settings};
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ModelRc, SharedString, TimerMode, VecModel};
 
 use crate::app::App;
 use crate::i18n::tr;
 use crate::platform;
-use crate::{AudioOutput, SoundSystem, SoundSystems, in_main_thread};
+use crate::{AppWindow, AudioOutput, SoundSystem, SoundSystems, in_main_thread, with_app};
 
 /// Сколько ждать второго «Назад» (`App::back_pressed`): пока видно сообщение (`Toast` - 3 с).
 const BACK_AGAIN: Duration = Duration::from_secs(3);
+/// Полосы эквалайзера пишутся в настройки, когда их полсекунды не двигали.
+const EQ_SAVE_DELAY: Duration = Duration::from_millis(500);
+
+/// Эквалайзер из настроек - в окно: включён ли, настройка, полосы.
+pub fn show_eq(ui: &AppWindow, eq: &EqSettings) {
+    ui.set_eq_on(eq.on);
+    ui.set_eq_preset(Preset::ALL.iter().position(|preset| *preset == eq.preset).unwrap_or(0) as i32);
+    ui.set_eq_bands(ModelRc::new(VecModel::from(eq.gains().to_vec())));
+}
 
 /// Выход по настройкам: устройство чужой системы (осталось после смены) не действует.
 pub fn chosen_output(settings: &Settings) -> Output {
@@ -55,6 +66,49 @@ fn system_name(system: AudioSystem) -> &'static str {
 }
 
 impl App {
+    /// Эквалайзер из настроек - в окно и в звук.
+    pub(crate) fn apply_eq(&self) {
+        show_eq(&self.ui, &self.settings.eq);
+        self.playback.set_equalizer(self.settings.eq.active());
+    }
+
+    /// Правка эквалайзера: сразу в звук и в окно, в файл - когда её перестали двигать.
+    fn eq_changed(&mut self) {
+        self.apply_eq();
+        self.eq_timer.start(TimerMode::SingleShot, EQ_SAVE_DELAY, || {
+            with_app(|app| app.save_settings());
+        });
+    }
+
+    pub fn set_eq_on(&mut self, on: bool) {
+        self.settings.eq.on = on;
+        self.eq_changed();
+    }
+
+    /// Выбрали готовую настройку: эквалайзер включается.
+    pub fn pick_eq_preset(&mut self, index: usize) {
+        let Some(&preset) = Preset::ALL.get(index) else {
+            return;
+        };
+        self.settings.eq.preset = preset;
+        self.settings.eq.on = true;
+        self.eq_changed();
+    }
+
+    /// Двинули полосу: настройка становится «Своей», эквалайзер включается.
+    pub fn set_eq_band(&mut self, band: usize, db: f32) {
+        self.settings.eq.set_band(band, db);
+        self.settings.eq.on = true;
+        self.eq_changed();
+    }
+
+    /// «Сбросить»: все полосы в ноль - «Сбалансированный»; «Свой» тоже обнуляется.
+    pub fn reset_eq(&mut self) {
+        let on = self.settings.eq.on;
+        self.settings.eq = EqSettings { on, ..EqSettings::default() };
+        self.eq_changed();
+    }
+
     /// Настройки открыты: какие системы есть и устройства выбранной перечитываются в фоне, так в
     /// списке видны только что подключённые наушники. Звуковой сервер может ответить не сразу -
     /// окно не ждёт.

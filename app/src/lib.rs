@@ -150,8 +150,20 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     ui.on_keep_playing_toggled(|on| {
         with_app(|app| app.set_keep_playing(on));
     });
-    ui.on_equalizer_toggled(|on| {
-        with_app(|app| app.set_equalizer(on));
+    ui.on_eq_toggled(|on| {
+        with_app(|app| app.set_eq_on(on));
+    });
+    ui.on_eq_preset_picked(|index| {
+        with_app(|app| app.pick_eq_preset(usize::try_from(index).unwrap_or(0)));
+    });
+    ui.on_eq_band_changed(|band, db| {
+        with_app(|app| app.set_eq_band(usize::try_from(band).unwrap_or(usize::MAX), db));
+    });
+    ui.on_eq_reset(|| {
+        with_app(App::reset_eq);
+    });
+    ui.on_spectrum_toggled(|on| {
+        with_app(|app| app.set_spectrum_enabled(on));
     });
     ui.on_animations_toggled(|on| {
         with_app(|app| app.set_animations(on));
@@ -206,6 +218,9 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     });
     ui.on_watch_toggled(|enabled| {
         with_app(|app| app.set_watch(enabled));
+    });
+    ui.on_folder_lists_toggled(|on| {
+        with_app(|app| app.set_folder_lists(on));
     });
     ui.on_sync_library(|| {
         with_app(App::rescan);

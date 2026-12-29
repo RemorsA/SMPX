@@ -6,6 +6,7 @@ import { CatalogKind, CatalogRow, HistoryEntry, SearchPanel, SearchTabKind, Sear
 import { ConfirmPanel, FolderPanel, PlaylistPickerPanel, PlaylistRow, SortPanel, TrackAction, TrackMenuPanel } from "dialogs.slint";
 import { BookmarkEdit, BookmarkRow, BookmarksPanel, ChapterLabel, ChaptersPanel } from "bookmarks.slint";
 import { NowPlaying } from "now-playing.slint";
+import { EqualizerPanel } from "equalizer.slint";
 import { FooterTime, PlayerBar } from "player-bar.slint";
 import { TrackList, TrackRow } from "track-list.slint";
 import { EditRow, InfoEdit, TagRow, TrackInfo, TrackInfoPanel } from "track-info.slint";
@@ -121,6 +122,16 @@ export component AppWindow inherits Window {
     in property <string> library-status;
     in property <bool> scanning;
     in property <bool> picking-folder;
+    // Окно «Эквалайзер» (`sound_ui.rs`): открыто ли, включён ли, настройка (номер в
+    // `EqPresets.names`), полосы в дБ.
+    in-out property <bool> eq-open;
+    in-out property <bool> eq-on;
+    in property <int> eq-preset;
+    in property <[float]> eq-bands;
+    callback eq-toggled(bool);
+    callback eq-preset-picked(int);
+    callback eq-band-changed(int, float);
+    callback eq-reset();
     // Своё окно выбора папки (Android, `folders_ui.rs`): что в нём показано.
     in-out property <bool> folders-open;
     in property <[string]> folders;
@@ -131,6 +142,7 @@ export component AppWindow inherits Window {
     in property <string> settings-error;
     in-out property <string> music-dir-input;
     in-out property <bool> watch-enabled;
+    in-out property <bool> folder-lists-enabled;
     in-out property <bool> settings-open;
     in property <[TrackRow]> tracks;
     in property <string> tracks-empty-text;
@@ -223,14 +235,15 @@ export component AppWindow inherits Window {
     callback request-file-access();
     callback folder-entered(string);
     callback watch-toggled(bool);
+    callback folder-lists-toggled(bool);
     // Настройки «Вращать обложку» и «Продолжить воспроизведение после закрытия окна».
     in-out property <bool> spin-cover;
     callback spin-cover-toggled(bool);
     in-out property <bool> keep-playing;
     callback keep-playing-toggled(bool);
     // Раздел «Оптимизация»: эквалайзер и анимации (длительности - `Motion.on`, его ставит Rust).
-    in-out property <bool> equalizer: true;
-    callback equalizer-toggled(bool);
+    in-out property <bool> spectrum-enabled: true;
+    callback spectrum-toggled(bool);
     in-out property <bool> animations: true;
     callback animations-toggled(bool);
     // Раздел «Звук»: звуковая система, какие есть на машине, её устройства (перечитываются при
@@ -355,6 +368,11 @@ export component AppWindow inherits Window {
     property <float> folders-fade: root.folders-open ? 1 : 0;
     animate folders-fade {
         duration: root.folders-open ? Motion.fade-in : Motion.fade-out;
+        easing: ease-out;
+    }
+    property <float> eq-fade: root.eq-open ? 1 : 0;
+    animate eq-fade {
+        duration: root.eq-open ? Motion.fade-in : Motion.fade-out;
         easing: ease-out;
     }
     property <float> confirm-fade: root.confirm-open ? 1 : 0;
@@ -1273,6 +1291,7 @@ export component AppWindow inherits Window {
         height: root.safe-height;
         music-dir-input <=> root.music-dir-input;
         watch-enabled <=> root.watch-enabled;
+        folder-lists-enabled <=> root.folder-lists-enabled;
         picking-folder: root.picking-folder;
         error: root.settings-error;
         library-status: root.library-status;
@@ -1302,10 +1321,15 @@ export component AppWindow inherits Window {
         }
         spin-cover <=> root.spin-cover;
         keep-playing <=> root.keep-playing;
-        equalizer <=> root.equalizer;
+        spectrum-enabled <=> root.spectrum-enabled;
         animations <=> root.animations;
-        equalizer-toggled(on) => {
-            root.equalizer-toggled(on);
+        eq-on: root.eq-on;
+        eq-preset: root.eq-preset;
+        eq-open => {
+            root.eq-open = true;
+        }
+        spectrum-toggled(on) => {
+            root.spectrum-toggled(on);
         }
         animations-toggled(on) => {
             root.animations-toggled(on);
@@ -1330,13 +1354,16 @@ export component AppWindow inherits Window {
         watch-toggled(enabled) => {
             root.watch-toggled(enabled);
         }
+        folder-lists-toggled(on) => {
+            root.folder-lists-toggled(on);
+        }
         sync => {
             root.sync-library();
         }
         tab-shown(index, on) => {
             root.search-tab-shown(index, on);
         }
-        covered: root.confirm-open || root.folders-open;
+        covered: root.confirm-open || root.folders-open || root.eq-open;
         sync-enabled <=> root.sync-enabled;
         sync-note: root.sync-note;
         sync-status: root.sync-status;
@@ -1454,6 +1481,39 @@ export component AppWindow inherits Window {
         }
         choose => {
             root.folders-choose();
+        }
+    }
+
+    if root.eq-open || root.eq-fade > 0: EqualizerPanel {
+        opacity: root.eq-fade;
+        x: root.safe-x;
+        y: root.safe-y;
+        width: root.safe-width;
+        height: root.safe-height;
+        on <=> root.eq-on;
+        preset: root.eq-preset;
+        bands: root.eq-bands;
+        accent: root.accent;
+        accent-dark-text: root.accent-dark-text;
+
+        // Открывается из настроек: фокус им возвращает `covered`.
+        close => {
+            root.eq-open = false;
+            if !root.settings-open {
+                keys.focus();
+            }
+        }
+        toggled(on) => {
+            root.eq-toggled(on);
+        }
+        preset-picked(index) => {
+            root.eq-preset-picked(index);
+        }
+        band-changed(band, db) => {
+            root.eq-band-changed(band, db);
+        }
+        reset => {
+            root.eq-reset();
         }
     }
 

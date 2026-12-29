@@ -57,13 +57,16 @@ pub enum Query {
     Collection(Collection),
     /// Плейлист по имени. Отбирает приложение, не `SearchIndex`.
     Playlist(String),
+    /// Плейлист-папка: треки в этой папке первого уровня внутри папки с музыкой
+    /// (`folder_lists`). Отбирает приложение, не `SearchIndex`.
+    Folder(String),
 }
 
 impl Query {
-    /// Текст запроса, как он стоит в поле поиска; у подборки пусто, у плейлиста - имя.
+    /// Текст запроса, как он стоит в поле поиска; у подборки пусто, у плейлиста и папки - имя.
     pub fn text(&self) -> &str {
         match self {
-            Self::Text(text) | Self::Field(_, text) | Self::Playlist(text) => text,
+            Self::Text(text) | Self::Field(_, text) | Self::Playlist(text) | Self::Folder(text) => text,
             Self::Collection(_) => "",
         }
     }
@@ -79,17 +82,17 @@ impl Query {
     /// Пустой текстовый запрос - не запрос: в историю не идёт.
     pub fn is_empty(&self) -> bool {
         match self {
-            Self::Text(text) | Self::Field(_, text) | Self::Playlist(text) => text.trim().is_empty(),
+            Self::Text(text) | Self::Field(_, text) | Self::Playlist(text) | Self::Folder(text) => text.trim().is_empty(),
             Self::Collection(_) => false,
         }
     }
 
     /// Порядок списка по этому запросу, пока его не меняли: у поиска - по названию, у подборки
-    /// и плейлиста - их собственный.
+    /// плейлиста и папки - их собственный.
     pub fn default_sort(&self) -> SortOrder {
         let by = match self {
             Self::Text(_) | Self::Field(..) => SortBy::Title,
-            Self::Collection(_) | Self::Playlist(_) => SortBy::Natural,
+            Self::Collection(_) | Self::Playlist(_) | Self::Folder(_) => SortBy::Natural,
         };
         SortOrder { by, descending: false }
     }
@@ -100,14 +103,14 @@ impl Query {
             (Self::Text(a), Self::Text(b)) => normalize(a) == normalize(b),
             (Self::Field(f, a), Self::Field(g, b)) => f == g && normalize(a) == normalize(b),
             (Self::Collection(a), Self::Collection(b)) => a == b,
-            (Self::Playlist(a), Self::Playlist(b)) => a == b,
+            (Self::Playlist(a), Self::Playlist(b)) | (Self::Folder(a), Self::Folder(b)) => a == b,
             _ => false,
         }
     }
 }
 
 /// Запрос в файле истории: `text` и, у отбора по полю, `field`; у подборки - `collection`,
-/// у плейлиста - `playlist`.
+/// у плейлиста - `playlist`, у плейлиста-папки - `folder`.
 #[derive(Serialize, Deserialize)]
 struct QueryRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -116,6 +119,8 @@ struct QueryRecord {
     collection: Option<Collection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     playlist: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     text: String,
 }
@@ -133,6 +138,7 @@ impl From<StoredQuery> for Query {
         match stored {
             StoredQuery::Plain(text) => Self::Text(text),
             StoredQuery::Record(QueryRecord { playlist: Some(name), .. }) => Self::Playlist(name),
+            StoredQuery::Record(QueryRecord { folder: Some(name), .. }) => Self::Folder(name),
             StoredQuery::Record(QueryRecord { collection: Some(kind), .. }) => Self::Collection(kind),
             StoredQuery::Record(QueryRecord { field: Some(field), text, .. }) => Self::Field(field, text),
             StoredQuery::Record(QueryRecord { text, .. }) => Self::Text(text),
@@ -142,12 +148,13 @@ impl From<StoredQuery> for Query {
 
 impl From<Query> for QueryRecord {
     fn from(query: Query) -> Self {
-        let empty = Self { field: None, collection: None, playlist: None, text: String::new() };
+        let empty = Self { field: None, collection: None, playlist: None, folder: None, text: String::new() };
         match query {
             Query::Text(text) => Self { text, ..empty },
             Query::Field(field, text) => Self { field: Some(field), text, ..empty },
             Query::Collection(kind) => Self { collection: Some(kind), ..empty },
             Query::Playlist(name) => Self { playlist: Some(name), ..empty },
+            Query::Folder(name) => Self { folder: Some(name), ..empty },
         }
     }
 }
@@ -313,7 +320,7 @@ impl SearchIndex {
                     Field::Year => entry.year == value,
                 })
             }
-            Query::Collection(_) | Query::Playlist(_) => return Vec::new(),
+            Query::Collection(_) | Query::Playlist(_) | Query::Folder(_) => return Vec::new(),
         };
         self.entries
             .iter()
@@ -449,6 +456,22 @@ impl SearchHistory {
         self.queries.insert(0, query.clone());
         self.queries.truncate(HISTORY_LIMIT);
         true
+    }
+
+    /// Добавляет в конец запросы и сортировки из другой копии, которых здесь нет.
+    pub fn merge(&mut self, other: &Self) {
+        for query in &other.queries {
+            if !self.queries.iter().any(|old| old.same_as(query)) {
+                self.queries.push(query.clone());
+            }
+        }
+        self.queries.truncate(HISTORY_LIMIT);
+        for saved in &other.sorts {
+            if !self.sorts.iter().any(|old| old.query.same_as(&saved.query)) {
+                self.sorts.push(saved.clone());
+            }
+        }
+        self.sorts.truncate(SORTS_LIMIT);
     }
 
     /// Убрать все запросы. Порядок сортировки списков остаётся. `true` - что-то было.
@@ -665,6 +688,7 @@ mod tests {
         history.push(&text("moby hotel"));
         history.push(&Query::Collection(Collection::MostPlayed));
         history.push(&Query::Playlist("Дорога".to_owned()));
+        history.push(&Query::Folder("Rock".to_owned()));
         history.set_sort(&text("MOBY hotel"), SortOrder { by: SortBy::Duration, descending: true });
 
         history.save(&path).unwrap();

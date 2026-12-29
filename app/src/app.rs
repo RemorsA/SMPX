@@ -107,8 +107,9 @@ pub struct App {
     pub favorites: Favorites,
     pub favorites_path: Option<PathBuf>,
     pub playlists_dir: Option<PathBuf>,
-    /// Плейлисты, показанные сейчас (вкладка «Плейлисты» или окно выбора): по номеру строки - имя.
-    pub playlist_rows: Vec<String>,
+    /// Плейлисты, показанные сейчас (вкладка «Плейлисты» или окно выбора): по номеру строки -
+    /// `Query::Playlist` или, только на вкладке, плейлист-папка `Query::Folder`.
+    pub playlist_rows: Vec<Query>,
     /// Треки, которые добавляются в плейлист из окна выбора; `picker_selection` - это выбранные
     /// в режиме выбора: после добавления режим закрывается.
     pub picker_paths: Vec<PathBuf>,
@@ -152,6 +153,8 @@ pub struct App {
     pub volume: f32,
     /// Громкость записывается в настройки, когда ползунок секунду не двигали.
     pub volume_timer: Timer,
+    /// Эквалайзер - так же, когда полосы перестали двигать (`sound_ui::eq_changed`).
+    pub eq_timer: Timer,
     /// Android: ползунок - громкость музыки в системе (`platform::system_volume`), плеер
     /// играет в полную силу; `system_volume_seen` - последнее известное значение системы,
     /// `volume_watch` раз в 300 мс смотрит, не сдвинули ли её кнопками телефона.
@@ -215,24 +218,26 @@ pub struct App {
     /// Идёт правка тегов в окне «О треке».
     pub edit: Option<EditState>,
 
-    // Синхронизация через папку с музыкой (`sync_ui`).
-    /// Имя устройства и когда поменялось то, что здесь есть (`sync.toml` в папке данных).
+    // Автобэкап в папку с музыкой (`sync_ui`).
+    /// Имя устройства и от какого состояния файла идут здешние данные (`sync.toml` в папке данных).
     pub sync_state: player_core::sync::SyncState,
     pub sync_state_path: Option<PathBuf>,
-    /// Раз в 2 с, пока синхронизация включена: свои изменения и файлы других устройств.
+    /// Раз в 2 с, пока автобэкап включён: свои изменения и файл в папке.
     pub sync_timer: Timer,
-    /// Переносимое, как оно сейчас здесь (пути от папки с музыкой); `None` - синхронизация не идёт.
+    /// Переносимое, как оно сейчас здесь (пути от папки с музыкой); `None` - автобэкап не идёт
+    /// или данные из файла ещё не взяты: своё в файл не пишется.
     pub sync_shared: Option<player_core::sync::Shared>,
     /// Время записи своих файлов (настройки, история, избранное, прослушивания, папка плейлистов):
     /// не изменилось - нечего и перечитывать.
     pub sync_local_stamps: Vec<Option<SystemTime>>,
-    /// Файлы других устройств и время их записи при прошлой проверке.
+    /// Файл автобэкапа и копии спора со временем записи при прошлой проверке.
     pub sync_remote_stamps: Vec<(PathBuf, SystemTime)>,
-    /// Своё изменилось, а файл ещё не записан: запишется, когда пару секунд ничего не меняется.
-    pub sync_pending: bool,
-    /// Что было последним: записано своё или принято с другого устройства.
+    /// Своё изменилось в этот момент (мс Unix), а файл ещё не записан: запишется, когда пару
+    /// секунд ничего не меняется.
+    pub sync_pending: Option<u64>,
+    /// Что было последним: записано своё, взято из файла или ошибка.
     pub sync_last: Option<crate::sync_ui::SyncEvent>,
-    /// Нашёлся файл другого устройства: ждёт ответа «Включить синхронизацию?».
+    /// Нашёлся автобэкап: ждёт ответа «Восстановить из автобэкапа?».
     pub sync_offer: Option<String>,
     /// Android: после «Разрешить доступ» раз в секунду - не дали ли доступ к файлам
     /// (экран системы ответа не присылает); `access_polls` - сколько раз уже спросили.
@@ -255,7 +260,7 @@ impl App {
         let bars = Rc::new(VecModel::from(vec![0.0; BANDS]));
         ui.set_tracks(ModelRc::from(rows.clone()));
         // Эквалайзер выключен (раздел «ОПТИМИЗАЦИЯ») - полос нет: модель пустая.
-        ui.set_spectrum(if settings.equalizer { ModelRc::from(bars.clone()) } else { ModelRc::default() });
+        ui.set_spectrum(if settings.spectrum { ModelRc::from(bars.clone()) } else { ModelRc::default() });
         crate::theme_ui::show_optimization(&ui, &settings);
         let system_volume = platform::system_volume();
         let volume = system_volume.unwrap_or_else(|| settings.start_volume());
@@ -294,6 +299,8 @@ impl App {
 
         let mut playback = Playback::default();
         playback.set_gain(output_gain(system_volume.is_some(), volume));
+        playback.set_equalizer(settings.eq.active());
+        crate::sound_ui::show_eq(&ui, &settings.eq);
 
         let sync_state_path = player_core::sync::SyncState::default_path();
         let sync_state = player_core::sync::SyncState::load(sync_state_path.as_deref());
@@ -357,6 +364,7 @@ impl App {
             duration: None,
             volume,
             volume_timer: Timer::default(),
+            eq_timer: Timer::default(),
             system_volume: system_volume.is_some(),
             system_volume_seen: system_volume,
             volume_watch: Timer::default(),
@@ -393,7 +401,7 @@ impl App {
             sync_shared: None,
             sync_local_stamps: Vec::new(),
             sync_remote_stamps: Vec::new(),
-            sync_pending: false,
+            sync_pending: None,
             sync_last: None,
             sync_offer: None,
             access_timer: Timer::default(),

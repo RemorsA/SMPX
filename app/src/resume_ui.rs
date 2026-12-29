@@ -113,8 +113,9 @@ impl App {
 
     /// Плеер выходит: записать громкость, если её ещё не записали, и место в треке.
     pub fn before_exit(&mut self) {
-        if self.volume_timer.running() {
+        if self.volume_timer.running() || self.eq_timer.running() {
             self.volume_timer.stop();
+            self.eq_timer.stop();
             self.save_settings();
         }
         self.remember_place(true);

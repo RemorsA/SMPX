@@ -23,11 +23,13 @@ Written in Rust with a [Slint](https://slint.dev) UI: no web engine, no async ru
 - **Library from your music folder**: tags, covers, live folder watching
 - **Search** by title, artist, album, genre and year; a catalog of artists, albums, genres and years; search history
 - **Playlists** (`.m3u8`), favorites, most played, recently added and recently played
+- **Folder playlists**: folders inside the music folder show up as playlists, nothing to create
+- **Equalizer**: 10 bands, ready presets (Balanced, More bass, More treble, Bass boost, Clear, Vocal, Rock, Electronic, Classical) or your own
 - **Bookmarks** inside long tracks (mixes, radio shows, audiobooks): the seek bar splits into parts, the current part is named under it
 - **Tag editor**, including cover art
 - **Interface color from the cover** of the playing track; dark and light themes
 - **Resumes** where you stopped, even after a restart
-- **Auto backup into the music folder**: settings, playlists, favorites, search history and play counts come back after a reinstall. If the music folder is synced between devices (Syncthing or similar), the devices stay in sync too
+- **Auto backup into the music folder**: settings, playlists, favorites, search history and play counts are kept in one file and come back after a reinstall. If the music folder is synced between devices (Syncthing or similar), the devices stay in sync too
 - English and Russian
 - Formats: MP3, AAC / M4A, FLAC, Ogg Vorbis, WAV
 
@@ -95,6 +97,10 @@ To update, install a newer APK over the old one: the data stays.
 
 **Search.** Tap the search field at the top. Every word of the query matches the beginning of a word in the title, artist, album, genre or year. The tabs below are **History**, **Browse** (artists, albums, genres, years), **Playlists**, **Favorites**, **Most played**, **Recently added** and **Recently played**; the order and the visible tabs are set in the settings. The arrow on the left of the field brings back the whole library.
 
+**Folder playlists.** If the music folder has folders inside (`Music/Rock`, `Music/Soundtracks`), each one is a playlist on the **Playlists** tab with every track from it and its subfolders. There is nothing to create: add or move files and the list follows. Turn it off in **Settings** → **LIBRARY** → **Folder playlists**.
+
+**Equalizer.** **Settings** → **SOUND** → **Equalizer**. Pick a preset or drag the bands (±12 dB); moving a band turns the preset into **Custom**, a double click puts a band back to zero. The equalizer is built into the player, so it sounds the same on Linux and Android with any output. The spectrum under the playing track can be turned off in **OPTIMIZATION** → **Spectrum**.
+
 **Track menu.** Right-click a track or press **⋯**: artist and album links, **About track** (all tags, **Edit** to change them and the cover), **Bookmarks**, **Add to favorites**, **Add to playlist**, **Select** (several tracks at once) and **Delete track** (to the trash on Linux).
 
 **Bookmarks.** Open **Bookmarks** from the track menu or the **Now playing** screen, add one at the current time and give it a name. They are saved next to the track as a text file with the same name, `<track>.txt`, so they survive a reinstall and can be written by hand:
@@ -107,7 +113,7 @@ Don’t Look Any Further by Dennis Edwards (1984)
 Caribbean Queen by Billy Ocean (1984)
 ```
 
-**Auto backup.** **Settings** → **AUTO BACKUP** → **Auto backup to the music folder**. The player keeps its data in `smpx-backups` inside the music folder. After a reinstall, choose the same music folder and the player offers to restore it. Each device writes its own file there, and the newest copy wins: with the music folder synced between a computer and a phone, both get the same playlists, favorites and settings. Device-own settings (music folder, volume, sound output) are not shared.
+**Auto backup.** **Settings** → **AUTO BACKUP** → **Auto backup to the music folder** (it turns on by itself when you choose the music folder for the first time). The player keeps its data in one file, `smpx-backups/smpx-backup.toml` inside the music folder, and rewrites it as things change. After a reinstall, choose the same music folder: the player takes the data from the file before writing anything. With the music folder synced between a computer and a phone (Syncthing or similar), all devices share this file and the newest state wins. Device-own settings (music folder, volume, sound output, equalizer) are not shared. The folder picker does not show `smpx-backups`; open it with a file manager if you need it.
 
 **Playing with the window closed.** **Settings** → **SOUND** → **Keep playing after the window is closed**. On Linux the player keeps going in the background and stays in the desktop media panel; on Android it keeps playing after the app is swiped away from recent apps.
 
