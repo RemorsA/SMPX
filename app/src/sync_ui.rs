@@ -1,26 +1,24 @@
-//! Автобэкап в папку с музыкой (ядро - `player_core::sync`): переключатель в настройках,
-//! проверка раз в 2 с, пока он включён. Своё поменялось (по времени записи файлов, затем по
-//! содержимому) - через пару секунд покоя файл переписывается; в файле более позднее
-//! состояние, чем то, от которого пошли здешние данные, - оно применяется целиком и сразу в
-//! окне. Пока данные из файла не взяты (свежая установка, файл не прочитался, применение не
-//! удалось), своё в файл не пишется.
+//! Автобэкап в выбранную папку (ядро - `player_core::sync`): переключатель и папка в
+//! настройках, проверка раз в 2 с, пока он включён. Своё поменялось (по времени записи файлов,
+//! затем по содержимому) - у изменённых разделов новое время, и через пару секунд покоя идёт
+//! сверка с папкой; в папке что-то поменялось - тоже. Сверка берёт каждый раздел оттуда, где он
+//! изменён позже, применяет взятое сразу в окне и переписывает файл, если в нём не то.
 
 use std::fs;
-use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use player_core::backup::{Restored, Sources};
-use player_core::sync::{self, Shared, SyncFile};
-use slint::TimerMode;
+use player_core::sync::{self, Outcome, Part, SyncFile};
+use slint::{SharedString, TimerMode};
 
-use crate::app::{App, Confirm};
+use crate::app::App;
 use crate::i18n::tr;
 use crate::{text, with_app};
 
 /// Как часто смотреть на свои файлы и папку автобэкапа.
 const CHECK_EVERY: Duration = Duration::from_secs(2);
 
-/// Последнее, что сделал автобэкап: для строки под переключателем.
+/// Последнее, что сделал автобэкап: для строки под папкой.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SyncEvent {
     /// Файл записан.
@@ -32,7 +30,7 @@ pub enum SyncEvent {
 
 impl App {
     /// Файлы, которые переносятся, - там, где их держит это окно.
-    fn sync_sources(&self) -> Sources {
+    pub(crate) fn sync_sources(&self) -> Sources {
         Sources {
             settings: self.settings_path.clone(),
             search_history: self.history_path.clone(),
@@ -44,14 +42,8 @@ impl App {
         }
     }
 
-    /// Папка автобэкапа и папка с музыкой; без папки с музыкой автобэкапа нет.
-    fn sync_dirs(&self) -> Option<(PathBuf, PathBuf)> {
-        let music = self.settings.music_dir.clone()?;
-        Some((sync::dir(Some(&music))?, music))
-    }
-
     /// Время записи своих файлов: изменилось - стоит перечитать.
-    fn local_stamps(&self) -> Vec<Option<SystemTime>> {
+    fn own_file_times(&self) -> Vec<Option<SystemTime>> {
         let sources = self.sync_sources();
         [sources.settings, sources.search_history, sources.favorites, sources.plays, sources.playlists]
             .iter()
@@ -59,21 +51,18 @@ impl App {
             .collect()
     }
 
-    /// Описание и последнее событие под переключателем. Описание - только что делает функция
+    /// Переключатель, описание и последнее событие. Описание - только что делает функция
     /// (попросил пользователь 27.12.2026), без инструкции, как переносить папку.
     pub(crate) fn show_sync(&self) {
         self.ui.set_sync_enabled(self.settings.sync);
-        let what = tr(
-            "Настройки, избранное, плейлисты, история поиска и прослушивания сами сохраняются в папку с музыкой. После переустановки плеер возьмёт их оттуда, а копия в папке новее здешних данных заменит их.",
-            "Settings, favorites, playlists, search history and play counts are saved to the music folder automatically. After a reinstall the player takes them from there, and a copy in the folder newer than the data here replaces it.",
+        let note = tr(
+            "Настройки, избранное, плейлисты, история поиска и прослушивания сохраняются в выбранную папку после каждого изменения, а более новые данные оттуда берутся сюда.",
+            "Settings, favorites, playlists, search history and play counts are saved to the chosen folder after every change, and newer data from there is taken here.",
         );
-        let note = match self.sync_dirs() {
-            Some(_) => what.to_owned(),
-            None => format!("{what} {}", tr("Сначала выберите папку с музыкой.", "Choose the music folder first.")),
-        };
         self.ui.set_sync_note(note.into());
         let now = SystemTime::now();
         let status = match (&self.sync_last, self.settings.sync) {
+            (Some(SyncEvent::Failed(error)), _) => error.clone(),
             (_, false) | (None, true) => String::new(),
             (Some(SyncEvent::Written(time)), true) => {
                 let when = text::moment_label(*time, now);
@@ -83,27 +72,62 @@ impl App {
                 let when = text::moment_label(*time, now);
                 tr(format!("Взято из копии «{name}»: {when}"), format!("Taken from the “{name}” copy: {when}"))
             }
-            (Some(SyncEvent::Failed(error)), true) => error.clone(),
         };
         self.ui.set_sync_status(status.into());
     }
 
-    /// Переключатель в настройках.
+    /// Переключатель в настройках. Папки ещё нет - сначала её выбор: выберут - автобэкап
+    /// включится, закроют - переключатель вернётся (`picked`).
     pub fn sync_toggled(&mut self, on: bool) {
+        self.sync_last = None;
+        if on && self.settings.sync_dir.is_none() {
+            self.pick(crate::folders_ui::PickFor::SyncDir);
+            return;
+        }
         self.settings.sync = on;
         self.save_settings();
         self.restart_sync();
     }
 
-    /// При запуске, смене папки с музыкой и переключателя: сверка сразу, дальше раз в 2 с.
+    /// Папка автобэкапа из окна выбора или из поля (Enter): автобэкап в неё сразу включается.
+    pub fn set_sync_dir(&mut self, input: &str) {
+        let input = input.trim();
+        if input.is_empty() {
+            return self.restart_sync();
+        }
+        let path = text::expand_tilde(input);
+        if !path.is_dir() {
+            let error = tr(format!("Папка не найдена: {}", path.display()), format!("Folder not found: {}", path.display()));
+            self.sync_last = Some(SyncEvent::Failed(error));
+            return self.show_sync();
+        }
+        self.sync_last = None;
+        self.settings.sync_dir = Some(path);
+        self.settings.sync = true;
+        self.save_settings();
+        // Слежение за папкой с музыкой пропускает папку автобэкапа: она могла поменяться.
+        self.restart_watcher();
+        self.restart_sync();
+    }
+
+    /// При запуске, смене папок и переключателя: сверка сразу, дальше раз в 2 с.
     pub(crate) fn restart_sync(&mut self) {
         self.sync_timer.stop();
         self.sync_shared = None;
-        self.sync_pending = None;
+        self.sync_pending = false;
         self.sync_local_stamps.clear();
         self.sync_remote_stamps.clear();
-        // Без доступа к файлам (Android) папка с музыкой не читается: ждём его.
-        if self.settings.sync && self.settings.music_dir.is_some() && crate::platform::file_access() {
+        // Настройки и состояние 1.0.0 и раньше: папка была `smpx-backups` в папке с музыкой.
+        if self.settings.upgrade_sync_dir() {
+            self.save_settings();
+        }
+        if self.sync_state.upgrade(self.settings.music_dir.as_deref()) {
+            self.save_sync_state();
+        }
+        let dir = self.settings.sync_dir.as_deref().map(text::display_path).unwrap_or_default();
+        self.ui.set_sync_dir_input(SharedString::from(dir));
+        // Без доступа к файлам (Android) папка не читается: ждём его.
+        if self.settings.sync && self.settings.sync_dir.is_some() && crate::platform::file_access() {
             self.sync_check_folder();
             self.sync_timer.start(TimerMode::Repeated, CHECK_EVERY, || {
                 with_app(App::sync_tick);
@@ -112,12 +136,13 @@ impl App {
         self.show_sync();
     }
 
-    /// Сверка с папкой: при запуске и когда там что-то поменялось. Взять данные из файла,
-    /// перейти с прежних файлов устройств или записать своё.
+    /// Сверка с папкой: при запуске, после своих изменений и когда в папке что-то поменялось.
+    /// Взятое - в свои файлы и в окно, итог - в файл, копии спора и прежние файлы - прочь.
     fn sync_check_folder(&mut self) {
-        let Some((dir, music)) = self.sync_dirs() else {
+        let Some(dir) = self.settings.sync_dir.clone() else {
             return;
         };
+        let music = self.settings.music_dir.clone();
         self.sync_remote_stamps = sync::stamps(&dir);
         let folder = match sync::scan(&dir) {
             Ok(folder) => folder,
@@ -129,192 +154,102 @@ impl App {
             let error = tr("файл автобэкапа не читается", "the auto backup file cannot be read");
             return self.sync_failed(&error);
         }
-        let base = self.sync_state.changed;
-        if let Some((path, file)) = folder.newest {
-            // Своё изменение, которое ещё не записано, новее файла - побеждает своё.
-            let mine_newer = base != 0 && self.sync_pending.is_some_and(|mine| mine > file.changed);
-            if (base == 0 || file.changed > base) && !mine_newer {
-                return self.sync_adopt(file, &path, &folder.copies, &dir, &music);
-            }
-            // Здешнее не старше файла.
-            let mut write_at = None;
-            if self.sync_shared.is_none() {
-                // Запуск или включение: своё могли поменять, пока автобэкап был выключен.
-                self.sync_local_stamps = self.local_stamps();
-                let shared = match sync::collect(&self.sync_sources(), &music) {
-                    Ok(shared) => shared,
-                    Err(err) => return self.sync_failed(&err),
-                };
-                if shared != file.shared {
-                    write_at = Some(sync::millis(SystemTime::now()));
-                }
-                self.sync_shared = Some(shared);
-            }
-            if let Some(mine) = self.sync_pending.take() {
-                write_at = Some(write_at.map_or(mine, |at: u64| at.max(mine)));
-            }
-            // В файле более раннее, чем здесь, или самое позднее лежит в копии спора - вернуть его в файл.
-            if write_at.is_none() && (file.changed < base || path != dir.join(sync::FILE_NAME)) {
-                write_at = Some(base);
-            }
-            if write_at.is_none_or(|changed| self.sync_write(&dir, changed)) {
-                // Копии спора с более ранним состоянием больше не нужны.
-                if let Err(err) = sync::remove_files(&folder.copies) {
-                    eprintln!("Автобэкап: копии спора не удалены: {err}");
-                }
-                self.sync_remote_stamps = sync::stamps(&dir);
-            }
-            return;
+        self.sync_local_stamps = self.own_file_times();
+        let local = match sync::collect(&self.sync_sources(), music.as_deref()) {
+            Ok(local) => local,
+            Err(err) => return self.sync_failed(&err),
+        };
+        let now = sync::millis(SystemTime::now());
+        let mine = self.sync_state.local_stamps(&dir, &local, self.sync_shared.as_ref(), &folder, now);
+        let outcome = sync::reconcile(&local, mine, &folder, now);
+        if !outcome.taken.is_empty()
+            && let Err(err) = self.sync_take(&outcome)
+        {
+            return self.sync_failed(&err);
         }
-        if !folder.legacy_paths.is_empty() {
-            return self.sync_migrate(folder.legacy, &folder.legacy_paths, &dir, &music);
-        }
-        // Файла нет: записать своё.
-        self.sync_local_stamps = self.local_stamps();
-        match sync::collect(&self.sync_sources(), &music) {
-            Ok(shared) => {
-                self.sync_shared = Some(shared);
-                self.sync_write(&dir, sync::millis(SystemTime::now()));
+        if outcome.write {
+            let file = SyncFile::new(&self.sync_state, outcome.stamps, outcome.shared.clone());
+            if let Err(err) = sync::write(&file, &dir.join(sync::FILE_NAME)) {
+                return self.sync_failed(&err);
             }
-            Err(err) => self.sync_failed(&err),
+            if let Err(err) = sync::remove_files(&folder.leftovers()) {
+                eprintln!("Автобэкап: копии спора и прежние файлы не удалены: {err}");
+            }
         }
+        self.sync_state.remember(&dir, outcome.stamps);
+        self.save_sync_state();
+        self.sync_pending = false;
+        // Своё - как оно легло на диск: с ним сравниваются следующие изменения.
+        self.sync_local_stamps = self.own_file_times();
+        self.sync_shared = match sync::collect(&self.sync_sources(), music.as_deref()) {
+            Ok(shared) => Some(shared),
+            Err(err) => return self.sync_failed(&err),
+        };
+        self.sync_remote_stamps = sync::stamps(&dir);
+        let at = SystemTime::now();
+        match outcome.from {
+            Some(name) => {
+                eprintln!("Автобэкап: взято с «{name}»: {:?}", outcome.taken);
+                self.sync_last = Some(SyncEvent::Applied(name, at));
+            }
+            None if outcome.write => self.sync_last = Some(SyncEvent::Written(at)),
+            // Ничего не поменялось: прежняя ошибка ушла, событие - прежнее.
+            None if matches!(self.sync_last, Some(SyncEvent::Failed(_))) => self.sync_last = None,
+            None => {}
+        }
+        self.show_sync();
     }
 
     /// Раз в 2 с: поменялось ли что-то в папке, поменялось ли своё.
     pub fn sync_tick(&mut self) {
-        let Some((dir, music)) = self.sync_dirs() else {
+        let Some(dir) = self.settings.sync_dir.clone() else {
             return;
         };
-        // Данные из файла ещё не взяты (или сверка не удалась) - сверка заново, своё не пишется.
-        if self.sync_shared.is_none() || sync::stamps(&dir) != self.sync_remote_stamps {
+        // Сверки ещё не было (или она не удалась) или в папке что-то поменялось - сверка.
+        let Some(known) = &self.sync_shared else {
+            return self.sync_check_folder();
+        };
+        if sync::stamps(&dir) != self.sync_remote_stamps {
             return self.sync_check_folder();
         }
-        let stamps = self.local_stamps();
-        if stamps != self.sync_local_stamps {
-            self.sync_local_stamps = stamps;
-            match sync::collect(&self.sync_sources(), &music) {
-                Ok(shared) if self.sync_shared.as_ref() != Some(&shared) => {
-                    // Своё поменялось: момент запоминается сразу (по нему решается, чьё новее),
-                    // а файл пишется, когда пару секунд ничего не меняется.
-                    self.sync_shared = Some(shared);
-                    self.sync_pending = Some(sync::millis(SystemTime::now()));
-                    return;
-                }
-                Ok(_) => {}
+        let times = self.own_file_times();
+        if times != self.sync_local_stamps {
+            self.sync_local_stamps = times;
+            let local = match sync::collect(&self.sync_sources(), self.settings.music_dir.as_deref()) {
+                Ok(local) => local,
                 Err(err) => return self.sync_failed(&err),
-            }
-        }
-        if self.sync_pending.is_some() {
-            self.sync_publish_pending(&dir);
-        }
-    }
-
-    /// Пишет отложенное своё изменение, если в файле за это время не появилось более позднее.
-    fn sync_publish_pending(&mut self, dir: &Path) {
-        let Some(changed) = self.sync_pending else {
-            return;
-        };
-        let newest = sync::scan(dir).ok().and_then(|folder| folder.newest).map(|(_, file)| file.changed);
-        if newest.is_some_and(|newest| newest > changed) {
-            // Другое устройство записало позже: его состояние заменит своё на следующей сверке.
-            self.sync_pending = None;
-            self.sync_remote_stamps.clear();
-            return;
-        }
-        self.sync_pending = None;
-        self.sync_write(dir, changed);
-    }
-
-    /// Пишет файл: то, что здесь, на момент `changed`. `false` - не записан.
-    fn sync_write(&mut self, dir: &Path, changed: u64) -> bool {
-        let Some(shared) = self.sync_shared.clone() else {
-            return false;
-        };
-        let file = SyncFile::new(&self.sync_state, changed, shared);
-        match sync::write(&file, &dir.join(sync::FILE_NAME)) {
-            Ok(()) => {
-                self.sync_state.changed = changed;
+            };
+            let parts = local.changed_parts(known);
+            if !parts.is_empty() {
+                // Своё поменялось: время разделов запоминается сразу (по нему решается, чьё
+                // новее), а сверка с записью - когда пару секунд ничего не меняется.
+                self.sync_state.touch(&parts, sync::millis(SystemTime::now()));
                 self.save_sync_state();
-                self.sync_remote_stamps = sync::stamps(dir);
-                self.sync_last = Some(SyncEvent::Written(SystemTime::now()));
-                self.show_sync();
-                true
-            }
-            Err(err) => {
-                self.sync_failed(&err);
-                false
+                self.sync_shared = Some(local);
+                self.sync_pending = true;
+                return;
             }
         }
+        if self.sync_pending {
+            self.sync_check_folder();
+        }
     }
 
-    /// Данные из файла - сюда целиком: файлы, затем окно. Взято из копии спора или копии
-    /// ещё лежат - файл переписывается этим состоянием, копии удаляются.
-    fn sync_adopt(&mut self, file: SyncFile, path: &Path, copies: &[PathBuf], dir: &Path, music: &Path) {
-        if let Err(err) = self.sync_take(&file.shared, music) {
-            return self.sync_failed(&err);
-        }
-        eprintln!("Автобэкап: приняты данные с «{}»", file.name);
-        self.sync_state.changed = file.changed;
-        self.save_sync_state();
-        self.sync_last = Some(SyncEvent::Applied(file.name.clone(), SystemTime::now()));
-        let main = dir.join(sync::FILE_NAME);
-        if path != main
-            && let Err(err) = sync::write(&file, &main)
-        {
-            return self.sync_failed(&err);
-        }
-        if let Err(err) = sync::remove_files(copies) {
-            eprintln!("Автобэкап: копии спора не удалены: {err}");
-        }
-        self.sync_remote_stamps = sync::stamps(dir);
-        self.show_sync();
-    }
-
-    /// Переход с прежних файлов (по одному на устройство) на один: всё из них и здешнее
-    /// сливается, применяется здесь, пишется в файл, прежние файлы удаляются.
-    fn sync_migrate(&mut self, mut legacy: Vec<SyncFile>, paths: &[PathBuf], dir: &Path, music: &Path) {
-        let local = match sync::collect(&self.sync_sources(), music) {
-            Ok(local) => local,
-            Err(err) => return self.sync_failed(&err),
-        };
-        legacy.sort_by_key(|file| std::cmp::Reverse(file.changed));
-        // Здешнее - на своё место по времени: свежая установка (0) - последней.
-        let base = self.sync_state.changed;
-        let mut states: Vec<&Shared> = legacy.iter().filter(|file| file.changed > base).map(|file| &file.shared).collect();
-        states.push(&local);
-        states.extend(legacy.iter().filter(|file| file.changed <= base).map(|file| &file.shared));
-        let merged = sync::merge(&states);
-        if let Err(err) = self.sync_take(&merged, music) {
-            return self.sync_failed(&err);
-        }
-        eprintln!("Автобэкап: прежние файлы ({}) слиты в {}", paths.len(), sync::FILE_NAME);
-        // Прежние файлы удаляются, только когда общий записан.
-        if self.sync_write(dir, sync::millis(SystemTime::now()))
-            && let Err(err) = sync::remove_files(paths)
-        {
-            eprintln!("Автобэкап: прежние файлы не удалены: {err}");
-        }
-        self.sync_remote_stamps = sync::stamps(dir);
-    }
-
-    /// Пишет пришедшее в свои файлы и перестраивает окно; запоминает, что легло на диск.
-    fn sync_take(&mut self, shared: &Shared, music: &Path) -> std::io::Result<()> {
-        sync::apply(shared, &self.sync_sources(), music)?;
-        let settings = self.settings.with_shared(&shared.settings);
+    /// Взятые разделы - в свои файлы, затем в окно.
+    fn sync_take(&mut self, outcome: &Outcome) -> std::io::Result<()> {
+        let music = self.settings.music_dir.clone();
+        sync::apply(&outcome.shared, &outcome.taken, &self.sync_sources(), music.as_deref())?;
+        let taken = |part| outcome.taken.contains(&part);
         let restored = Restored {
-            settings: Some(settings),
-            search_history: true,
-            favorites: true,
-            plays: true,
+            settings: taken(Part::Settings).then(|| self.settings.with_shared(&outcome.shared.settings)),
+            search_history: taken(Part::SearchHistory),
+            favorites: taken(Part::Favorites),
+            plays: taken(Part::Plays),
             added: false,
             resume: false,
-            playlists: shared.playlists.len(),
+            playlists: if taken(Part::Playlists) { outcome.shared.playlists.len() } else { 0 },
         };
         self.apply_restored(&restored);
-        // Что легло на диск, то и своё; время записи - после всех записей окна.
-        self.sync_local_stamps = self.local_stamps();
-        self.sync_shared = Some(sync::collect(&self.sync_sources(), music)?);
-        self.sync_pending = None;
         Ok(())
     }
 
@@ -334,30 +269,6 @@ impl App {
             && let Err(err) = self.sync_state.save(path)
         {
             eprintln!("Состояние автобэкапа не записано: {err}");
-        }
-    }
-
-    /// В папке с музыкой нашёлся автобэкап, а здесь он выключен: спросить.
-    pub(crate) fn offer_sync(&mut self, other: &SyncFile) {
-        let when = text::moment_label(sync::from_millis(other.changed), SystemTime::now());
-        self.ui.set_confirm_title(tr("Восстановить из автобэкапа?", "Restore from the auto backup?").into());
-        let message = tr(
-            format!("В папке с музыкой есть автобэкап с «{}» ({when}): настройки, история поиска, избранное, плейлисты и прослушивания. Они заменят здешние, и автобэкап включится.", other.name),
-            format!("The music folder has an auto backup from “{}” ({when}): settings, search history, favorites, playlists and play counts. It will replace the data here, and auto backup will turn on.", other.name),
-        );
-        self.ui.set_confirm_message(message.into());
-        self.ui.set_confirm_button(tr("Восстановить", "Restore").into());
-        self.sync_offer = Some(other.device.clone());
-        self.confirm = Confirm::JoinSync;
-        self.ui.set_confirm_open(true);
-    }
-
-    /// «Включить» в подтверждении.
-    pub(crate) fn confirm_join_sync(&mut self) {
-        self.ui.set_confirm_open(false);
-        if self.sync_offer.take().is_some() {
-            self.sync_toggled(true);
-            self.notify(tr("Автобэкап включён", "Auto backup is on"));
         }
     }
 }

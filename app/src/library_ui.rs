@@ -11,8 +11,9 @@ use player_core::watch::{self, FolderWatcher};
 use slint::SharedString;
 
 use crate::app::App;
+use crate::folders_ui::PickFor;
 use crate::i18n::tr;
-use crate::platform::{self, dialogs};
+use crate::platform;
 use crate::{SortBy, SortChoice, in_main_thread, text, with_app};
 
 /// Сколько раз (раз в секунду) спрашивать, дали ли доступ к файлам: 10 минут.
@@ -38,41 +39,15 @@ impl App {
         }
 
         self.ui.set_settings_error(SharedString::new());
-        // Папку выбирают впервые (свежая установка): в ней может лежать копия прежней установки.
-        let first = self.settings.music_dir.is_none();
         self.settings.music_dir = Some(path);
         self.save_settings();
         self.apply_library();
-        if first {
-            self.offer_found_backup();
-        }
     }
 
-    /// Системный диалог выбора папки (на Linux - через XDG-портал). Блокирует, поэтому в отдельном потоке.
-    /// Своё окно выбора (Android, `folders_ui`) - вместо него.
-    /// Нет доступа к файлам (Android) - сначала просит его, папка выбирается, когда дадут.
+    /// «Выбрать…» у папки с музыкой: окно системы или своё (`folders_ui`), дальше тот же путь,
+    /// что у ручного ввода: проверка, сохранение, скан.
     pub fn pick_folder(&mut self) {
-        if !self.check_file_access() {
-            self.pick_after_access = true;
-            self.request_file_access();
-            return;
-        }
-        if dialogs::OWN_FOLDER_PICKER {
-            self.open_folder_picker();
-            return;
-        }
-        self.ui.set_picking_folder(true);
-        let start = self.settings.music_dir.clone();
-        thread::spawn(move || {
-            let picked = dialogs::pick_folder(tr("Папка с музыкой", "Music folder"), start.as_deref());
-            in_main_thread(move |app| {
-                app.ui.set_picking_folder(false);
-                if let Some(dir) = picked {
-                    // Дальше тот же путь, что у ручного ввода: проверка, сохранение, скан.
-                    app.set_music_dir(&dir.to_string_lossy());
-                }
-            });
-        });
+        self.pick(PickFor::MusicDir);
     }
 
     /// Есть ли доступ к файлам с музыкой (на Android - «Доступ ко всем файлам»). Нет - окно
@@ -86,7 +61,7 @@ impl App {
     /// Кнопка «Разрешить доступ»: экран системы, затем раз в секунду - не дали ли доступ.
     pub fn request_file_access(&mut self) {
         if !platform::request_file_access() {
-            self.pick_after_access = false;
+            self.pick_after_access = None;
             self.notify(tr("Не открылись настройки доступа к файлам", "Could not open the file access settings"));
             return;
         }
@@ -101,12 +76,12 @@ impl App {
         if platform::file_access() {
             self.access_timer.stop();
             self.apply_library();
-            if std::mem::take(&mut self.pick_after_access) {
-                self.pick_folder();
+            if let Some(purpose) = self.pick_after_access.take() {
+                self.pick(purpose);
             }
         } else if self.access_polls >= ACCESS_POLLS {
             self.access_timer.stop();
-            self.pick_after_access = false;
+            self.pick_after_access = None;
         }
     }
 
@@ -299,9 +274,11 @@ impl App {
         if !self.settings.watch_music_dir {
             return;
         }
-        // Копии и файлы синхронизации в папке с музыкой - не повод пересканировать библиотеку.
-        let copies = backup::default_dir(Some(dir));
-        match FolderWatcher::start(dir, watch::DEBOUNCE, copies, || in_main_thread(App::rescan)) {
+        // Автобэкап в папке с музыкой - не повод пересканировать библиотеку. Папки нет или
+        // это сама папка с музыкой - пропускается `smpx-backups`: туда писал автобэкап в
+        // 1.0.0 и раньше.
+        let ignore = self.settings.sync_dir.clone().filter(|sync| sync != dir).or_else(|| backup::default_dir(Some(dir)));
+        match FolderWatcher::start(dir, watch::DEBOUNCE, ignore, || in_main_thread(App::rescan)) {
             Ok(watcher) => self.watcher = Some(watcher),
             Err(err) => {
                 let error = tr(format!("Слежение не запущено: {err}"), format!("Watching did not start: {err}"));

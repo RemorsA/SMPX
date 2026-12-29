@@ -29,7 +29,7 @@ Written in Rust with a [Slint](https://slint.dev) UI: no web engine, no async ru
 - **Tag editor**, including cover art
 - **Interface color from the cover** of the playing track; dark and light themes
 - **Resumes** where you stopped, even after a restart
-- **Auto backup into the music folder**: settings, playlists, favorites, search history and play counts are kept in one file and come back after a reinstall. If the music folder is synced between devices (Syncthing or similar), the devices stay in sync too
+- **Backup**: export settings, playlists, favorites, search history and play counts to a file and import them back; **auto backup** keeps them in one file in a folder you choose. If that folder is synced between devices (Syncthing or similar), the devices stay in sync too
 - English and Russian
 - Formats: MP3, AAC / M4A, FLAC, Ogg Vorbis, WAV
 
@@ -113,7 +113,7 @@ Don’t Look Any Further by Dennis Edwards (1984)
 Caribbean Queen by Billy Ocean (1984)
 ```
 
-**Auto backup.** **Settings** → **AUTO BACKUP** → **Auto backup to the music folder** (it turns on by itself when you choose the music folder for the first time). The player keeps its data in one file, `smpx-backups/smpx-backup.toml` inside the music folder, and rewrites it as things change. After a reinstall, choose the same music folder: the player takes the data from the file before writing anything. With the music folder synced between a computer and a phone (Syncthing or similar), all devices share this file and the newest state wins. Device-own settings (music folder, volume, sound output) are not shared. The folder picker does not show `smpx-backups`; open it with a file manager if you need it.
+**Backup.** **Settings** → **BACKUP**. **Export** saves settings, playlists, favorites, search history and play counts to `smpx-backup-YYYY-MM-DD_hh-mm.toml` in the folder you pick; **Import** takes such a file and, after a confirmation, replaces the data here with it. **Auto backup** is off by default: turn it on and choose a folder, and the player keeps its data there in one file, `smpx-backup.toml`, rewriting it after every change. After a reinstall, turn it on with the same folder: the player merges the file with what it has, nothing is lost. With that folder synced between a computer and a phone (Syncthing or similar), all devices share the file: each part (settings, search history, favorites, playlists) comes from where it changed last, and play counts from all devices add up. Device-own settings (music folder, volume, sound output) are not shared. Auto backup used to live in `smpx-backups` inside the music folder; an existing setup keeps that folder.
 
 **Playing with the window closed.** **Settings** → **SOUND** → **Keep playing after the window is closed**. On Linux the player keeps going in the background and stays in the desktop media panel; on Android it keeps playing after the app is swiped away from recent apps.
 

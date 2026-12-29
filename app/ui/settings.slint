@@ -7,7 +7,7 @@ import { Theme, ThemeChoice } from "theme.slint";
 // Поле, кнопки папки и выпадающие списки - свои, одной высоты и скругления (с 28.12.2026,
 // просьба пользователя): у стандартных виджетов стиля углы почти прямые.
 
-// Путь к папке с музыкой: вписать и нажать Enter.
+// Путь к папке (с музыкой, автобэкапа): вписать и нажать Enter.
 component FolderField inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <string> placeholder;
@@ -492,12 +492,20 @@ export component SettingsPanel inherits Rectangle {
     callback move-tab(int, int);
     // Показать или скрыть вкладку поиска (номер в `search-tabs`).
     callback tab-shown(int, bool);
-    // Автобэкап (синхронизация через папку с музыкой): включена ли, описание с путём к своему файлу,
-    // последнее событие.
+    // «РЕЗЕРВНАЯ КОПИЯ»: импорт и экспорт (`backup-busy` - идёт выбор или запись, `backup-status` -
+    // чем кончилось), автобэкап - включён ли, папка, описание, последнее событие.
+    in property <bool> backup-busy;
+    in property <string> backup-status;
     in-out property <bool> sync-enabled;
+    in-out property <string> sync-dir-input;
+    in property <bool> picking-sync-dir;
     in property <string> sync-note;
     in property <string> sync-status;
     callback sync-toggled(bool);
+    callback pick-sync-dir();
+    callback sync-dir-entered(string);
+    callback export-backup();
+    callback import-backup();
 
     property <bool> narrow: root.width < 520px;
     // Выбранной системы нет на машине (нет сервера, нет libjack): звук идёт как в системе.
@@ -547,7 +555,7 @@ export component SettingsPanel inherits Rectangle {
         { title: @tr("Меню, сортировка, закладки, плейлисты"), items: [
             { keys: "↑ / ↓, Enter", action: @tr("Выбрать пункт") },
             { keys: "← / →", action: @tr("Сортировка: по возрастанию / по убыванию") },
-            { keys: "Enter", action: @tr("Подтверждение: в корзину, очистить историю, восстановить") },
+            { keys: "Enter", action: @tr("Подтверждение: в корзину, очистить историю, импортировать") },
         ] },
     ];
 
@@ -950,17 +958,85 @@ export component SettingsPanel inherits Rectangle {
                         }
 
                         SectionTitle {
-                            text: @tr("АВТОБЭКАП");
+                            text: @tr("РЕЗЕРВНАЯ КОПИЯ");
+                        }
+
+                        VerticalLayout {
+                            spacing: 6px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+
+                                TextButton {
+                                    horizontal-stretch: 1;
+                                    height: 36px;
+                                    border-radius: 10px;
+                                    text: @tr("Импорт");
+                                    enabled: !root.backup-busy;
+                                    clicked => {
+                                        root.import-backup();
+                                    }
+                                }
+
+                                TextButton {
+                                    horizontal-stretch: 1;
+                                    height: 36px;
+                                    border-radius: 10px;
+                                    text: @tr("Экспорт");
+                                    enabled: !root.backup-busy;
+                                    clicked => {
+                                        root.export-backup();
+                                    }
+                                }
+                            }
+
+                            if root.backup-status != "": Text {
+                                text: root.backup-status;
+                                font-size: 12px * Theme.font-scale;
+                                color: Theme.ink(#a8a8b2);
+                                wrap: word-wrap;
+                            }
                         }
 
                         SwitchRow {
-                            title: @tr("Автобэкап в папку с музыкой");
+                            title: @tr("Автобэкап");
                             note: root.sync-note;
                             checked <=> root.sync-enabled;
                             accent: root.accent;
                             dark-text: root.accent-dark-text;
                             toggled(on) => {
                                 root.sync-toggled(on);
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            FolderField {
+                                horizontal-stretch: 1;
+                                text <=> root.sync-dir-input;
+                                placeholder: @tr("Папка не выбрана");
+                                accepted(text) => {
+                                    root.sync-dir-entered(text);
+                                }
+                            }
+
+                            if !root.narrow: PickFolderButton {
+                                picking: root.picking-sync-dir;
+                                clicked => {
+                                    root.pick-sync-dir();
+                                }
+                            }
+                        }
+
+                        if root.narrow: HorizontalLayout {
+                            alignment: start;
+
+                            PickFolderButton {
+                                picking: root.picking-sync-dir;
+                                clicked => {
+                                    root.pick-sync-dir();
+                                }
                             }
                         }
 

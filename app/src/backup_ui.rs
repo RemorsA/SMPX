@@ -1,58 +1,138 @@
-//! Применение копии на лету: настройки, история, избранное и прочее, пришедшее автобэкапом
-//! (`sync_ui`) из папки с музыкой, сразу перестраивают окно. Ручной копии в файл и из файла
-//! больше нет (убрана 28.12.2026: её заменил автобэкап), прежний код - `.claude/removed/`.
+//! Резервная копия: «Экспорт» пишет всё переносимое (как в автобэкапе, `player_core::sync`) в
+//! файл `smpx-backup-ГГГГ-ММ-ДД_чч-мм.toml` в выбранной папке, «Импорт» читает такой файл (или
+//! копию старого вида, `player_core::backup`) и после подтверждения заменяет им здешнее.
+//! Пришедшее импортом и автобэкапом (`sync_ui`) сразу перестраивает окно.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread;
+use std::time::SystemTime;
 
 use player_core::added::AddedLog;
-use player_core::backup::{self, Restored};
+use player_core::backup::{self, Backup, Restored, Sources};
 use player_core::library;
 use player_core::resume::Resume;
 use player_core::search::SearchHistory;
 use player_core::settings::Settings;
 use player_core::stats::{Favorites, PlayStats};
+use player_core::sync::{self, Part, Stamps, SyncFile};
 use slint::SharedString;
 
-use crate::app::App;
+use crate::app::{App, Confirm};
 use crate::i18n::tr;
-use crate::in_main_thread;
 use crate::sound_ui::{chosen_output, system_to_ui};
+use crate::{in_main_thread, text};
+
+/// Прочитанная резервная копия, ждёт подтверждения импорта.
+pub enum Import {
+    /// Копия вида автобэкапа (экспорт или сам файл автобэкапа).
+    Sync(Box<SyncFile>),
+    /// Копия старого вида («Сохранить копию…» до 28.12.2026).
+    Legacy(Box<Backup>),
+}
 
 impl App {
-    /// Папка копий и синхронизации в папке с музыкой; `None` - папка с музыкой не выбрана.
-    pub(crate) fn backup_dir(&self) -> Option<PathBuf> {
-        backup::default_dir(self.settings.music_dir.as_deref())
+    /// «Экспорт»: всё переносимое - в новый файл в выбранной папке.
+    pub(crate) fn export_backup(&mut self, dir: &Path) {
+        let now = SystemTime::now();
+        let path = dir.join(sync::export_name(now));
+        let written = sync::collect(&self.sync_sources(), self.settings.music_dir.as_deref()).and_then(|shared| {
+            let file = SyncFile::new(&self.sync_state, Stamps::all(sync::millis(now)), shared);
+            sync::write(&file, &path)
+        });
+        let status = match written {
+            Ok(()) => {
+                self.notify(tr("Резервная копия сохранена", "Backup saved"));
+                let shown = text::display_path(&path);
+                tr(format!("Экспортировано: {shown}"), format!("Exported: {shown}"))
+            }
+            Err(err) => tr(format!("Не экспортировано: {err}"), format!("Not exported: {err}")),
+        };
+        self.ui.set_backup_status(status.into());
     }
 
-    /// Папку с музыкой выбрали впервые (свежая установка), автобэкап выключен: в папке есть
-    /// автобэкап - предложить восстановить из него; нет - автобэкап включается сам и пишет файл
-    /// (просьба пользователя 29.12.2026). Папка читается в фоне.
-    pub(crate) fn offer_found_backup(&mut self) {
-        let Some(dir) = self.backup_dir() else {
-            return;
-        };
-        if self.settings.sync {
-            return;
-        }
+    /// «Импорт»: файл читается в фоне, затем - подтверждение.
+    pub(crate) fn read_import(&mut self, path: PathBuf) {
+        self.ui.set_backup_busy(true);
+        self.ui.set_backup_status(SharedString::new());
         thread::spawn(move || {
-            // Папка не читается - не включать: включится - запишет своё поверх непрочитанного.
-            let Ok(folder) = player_core::sync::scan(&dir) else {
-                return;
+            let read = match sync::read(&path) {
+                Some(file) => Ok(Import::Sync(Box::new(file))),
+                None => backup::read(&path).map(|old| Import::Legacy(Box::new(old))).map_err(|err| err.to_string()),
             };
-            let found = folder.latest().cloned();
-            let unreadable = folder.unreadable;
-            in_main_thread(move |app| match found {
-                // Пока читалась папка, пользователь мог уже сам открыть что-то поверх.
-                Some(other) if !app.ui.get_confirm_open() => app.offer_sync(&other),
-                Some(_) => {}
-                None if !app.settings.sync && !unreadable => {
-                    app.sync_toggled(true);
-                    app.notify(tr("Автобэкап включён", "Auto backup is on"));
+            in_main_thread(move |app| {
+                app.ui.set_backup_busy(false);
+                match read {
+                    Ok(import) => app.offer_import(import),
+                    Err(err) => {
+                        let status = tr(format!("Не импортировано: {err}"), format!("Not imported: {err}"));
+                        app.ui.set_backup_status(status.into());
+                    }
                 }
-                None => {}
             });
         });
+    }
+
+    /// Что заменится и чем: в окно подтверждения.
+    fn offer_import(&mut self, import: Import) {
+        let from = match &import {
+            Import::Sync(file) => {
+                let when = text::moment_label(sync::from_millis(file.changed), SystemTime::now());
+                format!("«{}», {when}", file.name)
+            }
+            Import::Legacy(old) => old.created.clone(),
+        };
+        self.ui.set_confirm_title(tr("Импортировать резервную копию?", "Import the backup?").into());
+        let message = tr(
+            format!("Настройки, избранное, плейлисты, история поиска и прослушивания заменятся данными из копии ({from})."),
+            format!("Settings, favorites, playlists, search history and play counts will be replaced with the data from the backup ({from})."),
+        );
+        self.ui.set_confirm_message(message.into());
+        self.ui.set_confirm_button(tr("Импортировать", "Import").into());
+        self.import = Some(import);
+        self.confirm = Confirm::Import;
+        self.ui.set_confirm_open(true);
+    }
+
+    /// «Импортировать» в подтверждении: файлы, затем окно. Автобэкап включён - тик увидит
+    /// изменения и запишет их в папку.
+    pub(crate) fn confirm_import(&mut self) {
+        self.ui.set_confirm_open(false);
+        let Some(import) = self.import.take() else {
+            return;
+        };
+        let restored = match import {
+            Import::Sync(file) => sync::apply(&file.shared, &Part::ALL, &self.sync_sources(), self.settings.music_dir.as_deref())
+                .map(|()| Restored {
+                    settings: Some(self.settings.with_shared(&file.shared.settings)),
+                    search_history: true,
+                    favorites: true,
+                    plays: true,
+                    added: false,
+                    resume: false,
+                    playlists: file.shared.playlists.len(),
+                })
+                .map_err(|err| err.to_string()),
+            Import::Legacy(old) => {
+                // Копия старого вида несёт и даты добавления, и место в треке.
+                let sources = Sources { added: self.added_path.clone(), resume: self.resume_path.clone(), ..self.sync_sources() };
+                backup::restore(&old, &sources)
+                    .map(|mut restored| {
+                        restored.settings = restored.settings.map(|settings| self.settings.with_shared(&settings));
+                        restored
+                    })
+                    .map_err(|err| err.to_string())
+            }
+        };
+        let status = match restored {
+            Ok(restored) => {
+                self.apply_restored(&restored);
+                self.notify(tr("Резервная копия импортирована", "Backup imported"));
+                let when = text::moment_label(SystemTime::now(), SystemTime::now());
+                tr(format!("Импортировано: {when}"), format!("Imported: {when}"))
+            }
+            Err(err) => tr(format!("Не импортировано: {err}"), format!("Not imported: {err}")),
+        };
+        self.ui.set_backup_status(status.into());
     }
 
     pub(crate) fn apply_restored(&mut self, restored: &Restored) {
@@ -90,15 +170,8 @@ impl App {
             }
         }
         let generation = self.scan_generation;
-        if let Some(mut settings) = restored.settings.clone() {
-            // Папки с музыкой из копии нет (музыка теперь в другом месте), а выбранная есть -
-            // остаётся выбранная: с ней хотя бы всё, что не привязано к путям треков.
-            let current = self.settings.music_dir.clone().filter(|dir| dir.is_dir());
-            if current.is_some() && !settings.music_dir.as_ref().is_some_and(|dir| dir.is_dir()) {
-                settings.music_dir = current;
-            }
-            // Синхронизацию включают на каждом устройстве сами, копия её не трогает.
-            settings.sync = self.settings.sync;
+        // Своё у устройства (папки, звук, автобэкап) приходит уже здешним: `Settings::with_shared`.
+        if let Some(settings) = restored.settings.clone() {
             self.apply_settings(settings);
         }
         // Даты и место ложатся на треки при скане; другая папка уже сканируется. Одни

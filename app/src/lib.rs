@@ -213,6 +213,9 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     ui.on_folders_choose(|| {
         with_app(App::folder_chosen);
     });
+    ui.on_folders_closed(|| {
+        with_app(App::folders_closed);
+    });
     ui.on_request_file_access(|| {
         with_app(App::request_file_access);
     });
@@ -314,6 +317,18 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     });
     ui.on_sync_toggled(|on| {
         with_app(|app| app.sync_toggled(on));
+    });
+    ui.on_pick_sync_dir(|| {
+        with_app(|app| app.pick(folders_ui::PickFor::SyncDir));
+    });
+    ui.on_sync_dir_entered(|input| {
+        with_app(|app| app.set_sync_dir(&input));
+    });
+    ui.on_export_backup(|| {
+        with_app(|app| app.pick(folders_ui::PickFor::Export));
+    });
+    ui.on_import_backup(|| {
+        with_app(|app| app.pick(folders_ui::PickFor::Import));
     });
     ui.on_move_search_tab(|from, to| {
         if let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) {
@@ -466,7 +481,7 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
         with_app(App::back_pressed);
     });
 
-    // Синхронизация через папку с музыкой: сверка сразу, дальше раз в 2 с.
+    // Автобэкап: сверка сразу, дальше раз в 2 с.
     with_app(App::restart_sync);
 }
 

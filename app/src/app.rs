@@ -42,8 +42,8 @@ pub enum Confirm {
     Delete,
     /// Очистка истории поиска.
     ClearHistory,
-    /// Включить синхронизацию: в папке с музыкой нашёлся файл другого устройства.
-    JoinSync,
+    /// Импорт резервной копии `App::import`.
+    Import,
 }
 
 pub struct App {
@@ -218,34 +218,35 @@ pub struct App {
     /// Идёт правка тегов в окне «О треке».
     pub edit: Option<EditState>,
 
-    // Автобэкап в папку с музыкой (`sync_ui`).
-    /// Имя устройства и от какого состояния файла идут здешние данные (`sync.toml` в папке данных).
+    // Автобэкап в выбранную папку (`sync_ui`).
+    /// Имя устройства, с какой папкой сверялись и от каких изменений файла идут здешние разделы
+    /// (`sync.toml` в папке данных).
     pub sync_state: player_core::sync::SyncState,
     pub sync_state_path: Option<PathBuf>,
     /// Раз в 2 с, пока автобэкап включён: свои изменения и файл в папке.
     pub sync_timer: Timer,
-    /// Переносимое, как оно сейчас здесь (пути от папки с музыкой); `None` - автобэкап не идёт
-    /// или данные из файла ещё не взяты: своё в файл не пишется.
+    /// Переносимое, как оно здесь после прошлой сверки (пути от папки с музыкой); `None` -
+    /// автобэкап не идёт или сверки ещё не было.
     pub sync_shared: Option<player_core::sync::Shared>,
     /// Время записи своих файлов (настройки, история, избранное, прослушивания, папка плейлистов):
     /// не изменилось - нечего и перечитывать.
     pub sync_local_stamps: Vec<Option<SystemTime>>,
     /// Файл автобэкапа и копии спора со временем записи при прошлой проверке.
     pub sync_remote_stamps: Vec<(PathBuf, SystemTime)>,
-    /// Своё изменилось в этот момент (мс Unix), а файл ещё не записан: запишется, когда пару
-    /// секунд ничего не меняется.
-    pub sync_pending: Option<u64>,
+    /// Своё изменилось (время уже в `sync_state`), а файл ещё не записан: запишется, когда
+    /// пару секунд ничего не меняется.
+    pub sync_pending: bool,
     /// Что было последним: записано своё, взято из файла или ошибка.
     pub sync_last: Option<crate::sync_ui::SyncEvent>,
-    /// Нашёлся автобэкап: ждёт ответа «Восстановить из автобэкапа?».
-    pub sync_offer: Option<String>,
+    /// Прочитанная резервная копия: ждёт ответа «Импортировать?».
+    pub import: Option<crate::backup_ui::Import>,
     /// Android: после «Разрешить доступ» раз в секунду - не дали ли доступ к файлам
     /// (экран системы ответа не присылает); `access_polls` - сколько раз уже спросили.
     pub access_timer: Timer,
     pub access_polls: u32,
-    /// «Выбрать…» ждёт доступа к файлам: дадут - выбрать папку.
-    pub pick_after_access: bool,
-    /// Своё окно выбора папки (Android): что в нём открыто.
+    /// «Выбрать…», «Импорт» или «Экспорт» ждут доступа к файлам: дадут - открыть выбор.
+    pub pick_after_access: Option<crate::folders_ui::PickFor>,
+    /// Своё окно выбора папки или файла (Android): что в нём открыто.
     pub folders: crate::folders_ui::FolderBrowser,
     /// Android: когда был первый «Назад» на главном экране (сообщение «Повторите…» видно,
     /// второй «Назад» в это время уводит приложение в фон).
@@ -401,12 +402,12 @@ impl App {
             sync_shared: None,
             sync_local_stamps: Vec::new(),
             sync_remote_stamps: Vec::new(),
-            sync_pending: None,
+            sync_pending: false,
             sync_last: None,
-            sync_offer: None,
+            import: None,
             access_timer: Timer::default(),
             access_polls: 0,
-            pick_after_access: false,
+            pick_after_access: None,
             folders: Default::default(),
             back_pressed_at: None,
         }

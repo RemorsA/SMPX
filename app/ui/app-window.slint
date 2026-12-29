@@ -3,7 +3,7 @@ import { AudioOutput, SettingsPanel, SoundSystem, SoundSystems } from "settings.
 import { BarChapter, EqButton, LinkPart, RepeatButton, RepeatMode, SeekBar, ShuffleButton, TextButton, Toast } from "widgets.slint";
 import { BackButton, SearchButton, SelectionBar, SettingsButton, SortBy, SortButton, SortChoice, SortLabels } from "top-bar.slint";
 import { CatalogKind, CatalogRow, HistoryEntry, SearchPanel, SearchTabKind, SearchTabSetting, TabTrack } from "search.slint";
-import { ConfirmPanel, FolderPanel, PlaylistPickerPanel, PlaylistRow, SortPanel, TrackAction, TrackMenuPanel } from "dialogs.slint";
+import { ConfirmPanel, FolderEntry, FolderPanel, PlaylistPickerPanel, PlaylistRow, SortPanel, TrackAction, TrackMenuPanel } from "dialogs.slint";
 import { BookmarkEdit, BookmarkRow, BookmarksPanel, ChapterLabel, ChaptersPanel } from "bookmarks.slint";
 import { NowPlaying } from "now-playing.slint";
 import { EqualizerPanel } from "equalizer.slint";
@@ -33,11 +33,19 @@ export component AppWindow inherits Window {
     in property <[SearchTabKind]> search-tabs;
     in property <[SearchTabSetting]> search-tab-settings;
     callback search-tab-shown(int, bool);
-    // Автобэкап - синхронизация через папку с музыкой (раздел настроек).
+    // Раздел «РЕЗЕРВНАЯ КОПИЯ»: импорт и экспорт, автобэкап в выбранную папку (`sync_ui.rs`).
     in-out property <bool> sync-enabled;
+    in-out property <string> sync-dir-input;
+    in property <bool> picking-sync-dir;
     in property <string> sync-note;
     in property <string> sync-status;
+    in property <bool> backup-busy;
+    in property <string> backup-status;
     callback sync-toggled(bool);
+    callback pick-sync-dir();
+    callback sync-dir-entered(string);
+    callback export-backup();
+    callback import-backup();
     in-out property <CatalogKind> catalog-kind: CatalogKind.artist;
     in property <[HistoryEntry]> search-history;
     in property <bool> search-has-history;
@@ -132,9 +140,11 @@ export component AppWindow inherits Window {
     callback eq-preset-picked(int);
     callback eq-band-changed(int, float);
     callback eq-reset();
-    // Своё окно выбора папки (Android, `folders_ui.rs`): что в нём показано.
+    // Своё окно выбора папки или файла (Android, `folders_ui.rs`): что в нём показано.
     in-out property <bool> folders-open;
-    in property <[string]> folders;
+    in property <string> folders-title;
+    in property <bool> folders-files;
+    in property <[FolderEntry]> folders;
     in property <string> folders-place;
     in property <bool> folders-can-up;
     in property <bool> folders-can-choose;
@@ -232,6 +242,8 @@ export component AppWindow inherits Window {
     callback folders-enter(int);
     callback folders-up();
     callback folders-choose();
+    // Окно выбора закрыли, ничего не выбрав.
+    callback folders-closed();
     callback request-file-access();
     callback folder-entered(string);
     callback watch-toggled(bool);
@@ -1399,10 +1411,26 @@ export component AppWindow inherits Window {
         }
         covered: root.confirm-open || root.folders-open;
         sync-enabled <=> root.sync-enabled;
+        sync-dir-input <=> root.sync-dir-input;
+        picking-sync-dir: root.picking-sync-dir;
         sync-note: root.sync-note;
         sync-status: root.sync-status;
+        backup-busy: root.backup-busy;
+        backup-status: root.backup-status;
         sync-toggled(on) => {
             root.sync-toggled(on);
+        }
+        pick-sync-dir => {
+            root.pick-sync-dir();
+        }
+        sync-dir-entered(text) => {
+            root.sync-dir-entered(text);
+        }
+        export-backup => {
+            root.export-backup();
+        }
+        import-backup => {
+            root.import-backup();
         }
         move-tab(from, to) => {
             root.move-search-tab(from, to);
@@ -1492,6 +1520,8 @@ export component AppWindow inherits Window {
         y: root.safe-y;
         width: root.safe-width;
         height: root.safe-height;
+        title: root.folders-title;
+        files: root.folders-files;
         place: root.folders-place;
         folders: root.folders;
         can-up: root.folders-can-up;
@@ -1503,6 +1533,7 @@ export component AppWindow inherits Window {
         // Открывается из настроек: фокус им возвращает `covered`.
         close => {
             root.folders-open = false;
+            root.folders-closed();
             if !root.settings-open {
                 keys.focus();
             }

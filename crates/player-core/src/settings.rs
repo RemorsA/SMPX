@@ -56,10 +56,13 @@ pub struct Settings {
     pub volume: f32,
     /// Язык окна; по умолчанию - по локали системы.
     pub language: Language,
-    /// Синхронизация через папку с музыкой (`sync`): своё состояние - в свой файл там, более
-    /// свежее с другого устройства - к себе. Старый ключ `auto_backup` (автокопия по расписанию,
-    /// до 27.12.2026) при чтении пропускается.
+    /// Автобэкап (`sync`) в папку `sync_dir`: после каждого изменения - в файл там, более
+    /// позднее оттуда - к себе. По умолчанию выключен. Старый ключ `auto_backup` (автокопия по
+    /// расписанию, до 27.12.2026) при чтении пропускается.
     pub sync: bool,
+    /// Папка автобэкапа: выбирает пользователь (после 1.0.0; в ней - всегда `smpx-backups` в
+    /// папке с музыкой, такие настройки переходят через `upgrade_sync_dir`). `None` - не выбрана.
+    pub sync_dir: Option<PathBuf>,
     /// Спектр (полосы) под играющим треком и на экране «Сейчас играет». Выключен - спектр
     /// не считается, кадры окна реже (раздел «ОПТИМИЗАЦИЯ»). В файле - прежний ключ
     /// `equalizer`: до 29.12.2026 переключатель назывался «Эквалайзер».
@@ -102,6 +105,7 @@ impl Default for Settings {
             volume: DEFAULT_VOLUME,
             language: Language::default(),
             sync: false,
+            sync_dir: None,
             spectrum: true,
             eq: EqSettings::default(),
             animations: true,
@@ -112,7 +116,7 @@ impl Default for Settings {
 impl Settings {
     /// Общее с другими устройствами из `shared`, своё у этого устройства - отсюда. Своё:
     /// папка с музыкой и слежение за ней, звуковая система и устройство, громкость, работа
-    /// после закрытия окна, сам автобэкап, спектр и анимации (телефону послабее они мешают,
+    /// после закрытия окна, сам автобэкап и его папка, спектр и анимации (телефону послабее они мешают,
     /// компьютеру - нет). Эквалайзер - общий (29.12.2026, просьба пользователя). Новое поле -
     /// общее, пока его не добавили сюда.
     pub fn with_shared(&self, shared: &Settings) -> Settings {
@@ -124,6 +128,7 @@ impl Settings {
             keep_playing_on_close: self.keep_playing_on_close,
             volume: self.volume,
             sync: self.sync,
+            sync_dir: self.sync_dir.clone(),
             spectrum: self.spectrum,
             animations: self.animations,
             ..shared.clone()
@@ -133,6 +138,16 @@ impl Settings {
     /// Только общее с другими устройствами, своё - по умолчанию: это пишется в файл синхронизации.
     pub fn shared(&self) -> Settings {
         Settings::default().with_shared(self)
+    }
+
+    /// Настройки 1.0.0 и раньше: автобэкап включён, а папки у него нет - она была всегда
+    /// `smpx-backups` в папке с музыкой, там и остаётся. `true` - поменялось, стоит записать.
+    pub fn upgrade_sync_dir(&mut self) -> bool {
+        if !self.sync || self.sync_dir.is_some() {
+            return false;
+        }
+        self.sync_dir = crate::backup::default_dir(self.music_dir.as_deref());
+        self.sync_dir.is_some()
     }
 
     /// Громкость для запуска: из файла, а если там ерунда (ноль, больше 100, не число) -
@@ -347,6 +362,7 @@ mod tests {
             volume: 35.5,
             language: Language::En,
             sync: true,
+            sync_dir: Some(PathBuf::from("/home/u/Sync/smpx")),
             spectrum: false,
             eq: EqSettings { on: true, preset: Preset::Custom, custom: vec![3.0, -2.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 12.0] },
             animations: false,
@@ -450,6 +466,7 @@ mod tests {
             volume: 30.0,
             keep_playing_on_close: true,
             sync: true,
+            sync_dir: Some(PathBuf::from("/home/u/Sync")),
             shuffle: true,
             theme: Theme::Light,
             language: Language::En,
@@ -460,6 +477,7 @@ mod tests {
         };
         let shared = pc.shared();
         assert_eq!((shared.music_dir.as_ref(), shared.audio_system, shared.volume, shared.sync), (None, AudioSystem::Auto, DEFAULT_VOLUME, false));
+        assert_eq!(shared.sync_dir, None);
         assert!(shared.spectrum && shared.animations);
         assert_eq!((shared.eq.on, shared.eq.preset), (true, Preset::Bass));
         assert!(shared.shuffle && shared.theme == Theme::Light);
@@ -469,7 +487,26 @@ mod tests {
         assert_eq!(merged.music_dir, phone.music_dir);
         assert_eq!((merged.volume, merged.audio_system, merged.watch_music_dir, merged.keep_playing_on_close), (55.0, AudioSystem::Auto, true, false));
         assert!(merged.shuffle && merged.sync && merged.language == Language::En);
+        assert_eq!(merged.sync_dir, None, "папка автобэкапа своя у устройства");
         assert_eq!(merged.eq, pc.eq);
+    }
+
+    #[test]
+    fn old_auto_backup_keeps_its_folder_in_the_music_folder() {
+        let music = PathBuf::from("/home/u/Music");
+        let mut on = Settings { music_dir: Some(music.clone()), sync: true, ..Settings::default() };
+        assert!(on.upgrade_sync_dir());
+        assert_eq!(on.sync_dir, Some(music.join(crate::backup::AUTO_FOLDER)));
+        assert!(!on.upgrade_sync_dir(), "второй раз ничего не меняется");
+
+        // Выключен или папка уже выбрана - не трогается.
+        let mut off = Settings { music_dir: Some(music.clone()), ..Settings::default() };
+        assert!(!off.upgrade_sync_dir() && off.sync_dir.is_none());
+        let chosen = PathBuf::from("/home/u/Sync");
+        let mut picked = Settings { music_dir: Some(music), sync: true, sync_dir: Some(chosen.clone()), ..Settings::default() };
+        assert!(!picked.upgrade_sync_dir());
+        assert_eq!(picked.sync_dir, Some(chosen));
+        assert!(!Settings { sync: true, ..Settings::default() }.upgrade_sync_dir(), "без папки с музыкой некуда");
     }
 
     #[test]
