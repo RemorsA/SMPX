@@ -8,7 +8,7 @@ repository.workspace = true
 
 [dependencies]
 fastrand = "2"
-player-core = { version = "0.1.0", path = "../crates/player-core" }
+player-core = { version = "1.0.0", path = "../crates/player-core" }
 # Без фич по умолчанию. Бэкенд и рендер - свои у каждой системы: Linux - ниже, Android - в
 # оболочке `android/Cargo.toml` (только Skia). Нет бэкенда Qt, программного рендера, трея и
 # accessibility.

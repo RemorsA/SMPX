@@ -3650,7 +3650,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "player-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "cpal",
  "dirs",
@@ -4498,7 +4498,7 @@ dependencies = [
 
 [[package]]
 name = "smpx"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "fastrand",
  "jni 0.22.5",
@@ -4512,7 +4512,7 @@ dependencies = [
 
 [[package]]
 name = "smpx-android"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "libc",
  "player-core",

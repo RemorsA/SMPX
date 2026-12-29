@@ -18,8 +18,6 @@ A lightweight music player for Linux and Android with one interface on every dev
 
 Written in Rust with a [Slint](https://slint.dev) UI: no web engine, no async runtime, about 28 MB on disk. It plays files from your music folder; nothing is uploaded anywhere.
 
-> Early version. Things may change between releases.
-
 ## Features
 
 - **Library from your music folder**: tags, covers, live folder watching

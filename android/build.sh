@@ -45,6 +45,9 @@ TARGET_SDK=36
 TARGET=aarch64-linux-android
 LIB=libsmpx_android.so
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
+# versionCode растёт с версией (1.2.3 -> 10203): поверх версии с большим кодом Android не ставит.
+IFS=. read -r v_major v_minor v_patch <<< "${VERSION%%-*}"
+VERSION_CODE=$((v_major * 10000 + v_minor * 100 + v_patch))
 
 for need in "$NDK" "$BUILD_TOOLS" "$PLATFORM/android.jar"; do
     [ -e "$need" ] || { echo "нет $need: поставьте пакеты SDK (см. шапку скрипта)" >&2; exit 1; }
@@ -78,7 +81,7 @@ rsvg-convert -w 192 -h 192 "$root/packaging/io.github.remorsa.smpx.svg" -o "$out
 "$BUILD_TOOLS/aapt2" compile --dir "$out/res" -o "$out/res.zip"
 "$BUILD_TOOLS/aapt2" link -I "$PLATFORM/android.jar" --manifest "$root/android/AndroidManifest.xml" \
     -R "$out/res.zip" --min-sdk-version $MIN_SDK --target-sdk-version $TARGET_SDK \
-    --version-code 1 --version-name "$VERSION" "${debug_mode[@]}" -o "$out/unsigned.apk"
+    --version-code "$VERSION_CODE" --version-name "$VERSION" "${debug_mode[@]}" -o "$out/unsigned.apk"
 
 # 4. classes.dex и библиотека в APK; .so несжатой (extractNativeLibs="false"), затем
 #    выравнивание: .so - по страницам 16 КБ (-P 16), остальное - по 4 байта.

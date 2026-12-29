@@ -1,4 +1,4 @@
-First public version of SMPX. Early: things may change between releases.
+First release of SMPX.
 
 **Linux** (x86_64, glibc 2.35 and newer: Ubuntu 22.04+, Arch and others): unpack `smpx-*-linux-x86_64.tar.gz` and run `./install.sh` - SMPX appears in the application menu. `./install.sh --uninstall` removes it.
 
@@ -6,7 +6,7 @@ First public version of SMPX. Early: things may change between releases.
 
 ---
 
-Первая открытая версия SMPX. Ранняя: между версиями всё может меняться.
+Первый выпуск SMPX.
 
 **Linux** (x86_64, glibc 2.35 и новее: Ubuntu 22.04+, Arch и другие): распакуйте `smpx-*-linux-x86_64.tar.gz` и запустите `./install.sh` - SMPX появится в меню приложений. Удалить - `./install.sh --uninstall`.
 
