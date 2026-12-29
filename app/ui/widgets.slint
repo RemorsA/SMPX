@@ -49,6 +49,9 @@ export component DialogOverlay inherits Rectangle {
     callback close();
     // Клавиши окна, кроме Esc: стрелки, Enter. Вернуть true - клавиша обработана.
     callback key(KeyEvent) -> bool;
+    // Esc и «Назад» Android: вернуть true - шаг внутри окна (выбор папки - к родителю), иначе
+    // окно закрывается.
+    callback back() -> bool;
 
     background: Dialog.backdrop;
 
@@ -59,7 +62,9 @@ export component DialogOverlay inherits Rectangle {
     keys := FocusScope {
         key-pressed(event) => {
             if Theme.close-key(event) {
-                root.close();
+                if !root.back() {
+                    root.close();
+                }
                 return accept;
             }
             if root.key(event) {

@@ -3,7 +3,7 @@ import { AudioOutput, SettingsPanel, SoundSystem, SoundSystems } from "settings.
 import { BarChapter, LinkPart, RepeatMode, SeekBar, TextButton, Toast } from "widgets.slint";
 import { BackButton, SearchButton, SelectionBar, SettingsButton, SortBy, SortButton, SortChoice, SortLabels } from "top-bar.slint";
 import { CatalogKind, CatalogRow, HistoryEntry, SearchPanel, SearchTabKind, SearchTabSetting, TabTrack } from "search.slint";
-import { ConfirmPanel, PlaylistPickerPanel, PlaylistRow, SortPanel, TrackAction, TrackMenuPanel } from "dialogs.slint";
+import { ConfirmPanel, FolderPanel, PlaylistPickerPanel, PlaylistRow, SortPanel, TrackAction, TrackMenuPanel } from "dialogs.slint";
 import { BookmarkEdit, BookmarkRow, BookmarksPanel, ChapterLabel, ChaptersPanel } from "bookmarks.slint";
 import { NowPlaying } from "now-playing.slint";
 import { FooterTime, PlayerBar } from "player-bar.slint";
@@ -121,6 +121,13 @@ export component AppWindow inherits Window {
     in property <string> library-status;
     in property <bool> scanning;
     in property <bool> picking-folder;
+    // Своё окно выбора папки (Android, `folders_ui.rs`): что в нём показано.
+    in-out property <bool> folders-open;
+    in property <[string]> folders;
+    in property <string> folders-place;
+    in property <bool> folders-can-up;
+    in property <bool> folders-can-choose;
+    in property <string> folders-note;
     in property <string> settings-error;
     in-out property <string> music-dir-input;
     in-out property <bool> watch-enabled;
@@ -210,6 +217,9 @@ export component AppWindow inherits Window {
     in property <duration> frame-interval: 33ms;
 
     callback pick-folder();
+    callback folders-enter(int);
+    callback folders-up();
+    callback folders-choose();
     callback request-file-access();
     callback folder-entered(string);
     callback watch-toggled(bool);
@@ -340,6 +350,11 @@ export component AppWindow inherits Window {
     property <float> picker-fade: root.picker-open ? 1 : 0;
     animate picker-fade {
         duration: root.picker-open ? Motion.fade-in : Motion.fade-out;
+        easing: ease-out;
+    }
+    property <float> folders-fade: root.folders-open ? 1 : 0;
+    animate folders-fade {
+        duration: root.folders-open ? Motion.fade-in : Motion.fade-out;
         easing: ease-out;
     }
     property <float> confirm-fade: root.confirm-open ? 1 : 0;
@@ -1321,7 +1336,7 @@ export component AppWindow inherits Window {
         tab-shown(index, on) => {
             root.search-tab-shown(index, on);
         }
-        covered: root.confirm-open;
+        covered: root.confirm-open || root.folders-open;
         sync-enabled <=> root.sync-enabled;
         sync-note: root.sync-note;
         sync-status: root.sync-status;
@@ -1407,6 +1422,38 @@ export component AppWindow inherits Window {
         }
         create(name) => {
             root.create-playlist(name);
+        }
+    }
+
+    if root.folders-open || root.folders-fade > 0: FolderPanel {
+        opacity: root.folders-fade;
+        x: root.safe-x;
+        y: root.safe-y;
+        width: root.safe-width;
+        height: root.safe-height;
+        place: root.folders-place;
+        folders: root.folders;
+        can-up: root.folders-can-up;
+        can-choose: root.folders-can-choose;
+        note: root.folders-note;
+        accent: root.accent;
+        accent-dark-text: root.accent-dark-text;
+
+        // Открывается из настроек: фокус им возвращает `covered`.
+        close => {
+            root.folders-open = false;
+            if !root.settings-open {
+                keys.focus();
+            }
+        }
+        enter(index) => {
+            root.folders-enter(index);
+        }
+        up => {
+            root.folders-up();
+        }
+        choose => {
+            root.folders-choose();
         }
     }
 

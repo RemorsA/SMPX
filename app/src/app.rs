@@ -240,6 +240,8 @@ pub struct App {
     pub access_polls: u32,
     /// «Выбрать…» ждёт доступа к файлам: дадут - выбрать папку.
     pub pick_after_access: bool,
+    /// Своё окно выбора папки (Android): что в нём открыто.
+    pub folders: crate::folders_ui::FolderBrowser,
     /// Android: когда был первый «Назад» на главном экране (сообщение «Повторите…» видно,
     /// второй «Назад» в это время уводит приложение в фон).
     pub back_pressed_at: Option<std::time::Instant>,
@@ -397,6 +399,7 @@ impl App {
             access_timer: Timer::default(),
             access_polls: 0,
             pick_after_access: false,
+            folders: Default::default(),
             back_pressed_at: None,
         }
     }

@@ -3,7 +3,8 @@ import { CloseButton, Dialog, DialogCard, DialogOverlay, DialogTitle, Inset, Lin
 import { LineIcon, LineIcons, SortBy, SortChoice, SortLabels } from "top-bar.slint";
 import { Theme } from "theme.slint";
 
-// Небольшие окна поверх: меню трека, сортировка, подтверждение удаления, выбор плейлиста.
+// Небольшие окна поверх: меню трека, сортировка, подтверждение удаления, выбор плейлиста,
+// выбор папки (Android).
 // Все в виде из `widgets.slint`: ширина как у остальных окон, высота по содержимому.
 
 // Раздел каталога окна поиска и поле ссылки. Объявлен здесь: `search.slint` берёт отсюда.
@@ -560,6 +561,231 @@ export component ConfirmPanel inherits DialogOverlay {
                     danger: true;
                     clicked => {
                         root.confirm();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Строка окна выбора папки: значок и имя.
+component FolderRow inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    // Строка под клавишами ↑/↓.
+    in property <bool> cursor;
+    callback clicked();
+
+    height: 44px;
+    border-radius: 8px;
+    background: area.pressed ? Theme.ink(#2e2e36) : area.has-hover || root.cursor ? Theme.ink(#26262d) : transparent;
+    border-width: root.cursor ? 1px : 0px;
+    border-color: Theme.ink(#55555e);
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+
+            LineIcon {
+                width: 18px;
+                height: 18px;
+                icon: root.icon;
+                color: area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#8a8a94);
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            font-size: 14px * Theme.font-scale;
+            color: Theme.ink(#e6e6ea);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// «Папка с музыкой» (Android, «Выбрать…» в настройках): подпапки показанной папки, щелчок -
+// войти, «Наверх», Esc и «Назад» - к родителю, «Выбрать эту папку» - показанная. Папки читает
+// Rust (`folders_ui.rs`); верхний уровень - памяти (телефон, карты), если их несколько.
+export component FolderPanel inherits DialogOverlay {
+    // «Память телефона / Music»; в списке памятей пусто.
+    in property <string> place;
+    in property <[string]> folders;
+    in property <bool> can-up;
+    in property <bool> can-choose;
+    // Вместо пустого списка: «Папок нет», «Нет доступа к этой папке».
+    in property <string> note;
+    in property <color> accent: #ffffff;
+    in property <bool> accent-dark-text: true;
+    callback enter(int);
+    callback up();
+    callback choose();
+
+    // ↑/↓ - рамка по папкам, Enter и → - войти, ← и Backspace - наверх.
+    property <int> cursor: -1;
+    property <length> row-height: 44px;
+
+    // Открылась другая папка: рамки нет.
+    changed place => {
+        root.cursor = -1;
+    }
+
+    back => {
+        if root.can-up {
+            root.up();
+            return true;
+        }
+        return false;
+    }
+
+    key(event) => {
+        if event.text == Key.LeftArrow || event.text == Key.Backspace {
+            if root.can-up {
+                root.up();
+            }
+            return true;
+        }
+        if root.folders.length == 0 {
+            return false;
+        }
+        if event.text == Key.UpArrow {
+            root.cursor = root.cursor <= 0 ? root.folders.length - 1 : root.cursor - 1;
+            return true;
+        }
+        if event.text == Key.DownArrow {
+            root.cursor = root.cursor < 0 || root.cursor >= root.folders.length - 1 ? 0 : root.cursor + 1;
+            return true;
+        }
+        if (event.text == Key.Return || event.text == Key.RightArrow) && root.cursor >= 0 {
+            root.enter(root.cursor);
+            return true;
+        }
+        return false;
+    }
+
+    DialogCard {
+        width: min(Dialog.card-width, root.width - 2 * Dialog.side-margin);
+
+        VerticalLayout {
+            DialogHeader {
+                padding: Dialog.padding;
+                padding-top: Dialog.padding-top;
+                padding-bottom: 10px;
+                title: @tr("Папка с музыкой");
+                close => {
+                    root.close();
+                }
+            }
+
+            // Путь целиком, переносом: важен его конец - открытая папка.
+            if root.place != "": HorizontalLayout {
+                padding-left: Dialog.padding;
+                padding-right: Dialog.padding;
+                padding-bottom: 10px;
+
+                Text {
+                    text: root.place;
+                    font-size: 13px * Theme.font-scale;
+                    color: Theme.ink(#8a8a94);
+                    wrap: word-wrap;
+                }
+            }
+
+            // Список во всю ширину карточки: полоса прокрутки - у её края, строки - с полями.
+            VerticalLayout {
+                spacing: 4px;
+
+                if root.can-up: Inset {
+                    FolderRow {
+                        text: @tr("Наверх");
+                        icon: LineIcons.arrow-up;
+                        clicked => {
+                            root.up();
+                        }
+                    }
+                }
+
+                if root.folders.length == 0: Text {
+                    height: 56px;
+                    text: root.note;
+                    font-size: 13px * Theme.font-scale;
+                    color: Theme.ink(#7a7a84);
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                if root.folders.length > 0: ListView {
+                    height: min(root.folders.length * root.row-height, max(88px, root.height - 2 * Dialog.edge-margin - 260px));
+
+                    // Другая папка - список с начала.
+                    property <string> shown: root.place;
+                    changed shown => {
+                        self.content-y = 0;
+                    }
+
+                    // Строка под рамкой - в видимой части.
+                    property <int> cursor-row: root.cursor;
+                    changed cursor-row => {
+                        if self.cursor-row * root.row-height + self.content-y < 0 {
+                            self.content-y = -self.cursor-row * root.row-height;
+                        } else if (self.cursor-row + 1) * root.row-height + self.content-y > self.visible-height {
+                            self.content-y = self.visible-height - (self.cursor-row + 1) * root.row-height;
+                        }
+                    }
+
+                    for name[index] in root.folders: Rectangle {
+                        height: root.row-height;
+
+                        FolderRow {
+                            x: Dialog.list-inset;
+                            width: parent.width - 2 * Dialog.list-inset;
+                            text: name;
+                            icon: LineIcons.folder;
+                            cursor: index == root.cursor;
+                            clicked => {
+                                root.enter(index);
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                padding: Dialog.padding;
+                padding-top: 12px;
+                alignment: end;
+                spacing: 8px;
+
+                TextButton {
+                    text: @tr("Отмена");
+                    clicked => {
+                        root.close();
+                    }
+                }
+
+                // В списке памятей выбирать нечего; нечитаемую папку - нельзя (бледная серая:
+                // бледная белая на светлом акценте не читается).
+                if root.place != "": TextButton {
+                    text: @tr("Выбрать эту папку");
+                    primary: root.can-choose;
+                    enabled: root.can-choose;
+                    accent: root.accent;
+                    dark-text: root.accent-dark-text;
+                    clicked => {
+                        root.choose();
                     }
                 }
             }

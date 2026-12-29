@@ -34,3 +34,7 @@ slint = { version = "1.19", default-features = false, features = ["renderer-soft
 
 [build-dependencies]
 slint-build = "1.19"
+
+[dev-dependencies]
+# Временные папки в тестах (уже в сборке через ядро).
+tempfile = "3.27.0"

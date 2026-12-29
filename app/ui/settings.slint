@@ -549,7 +549,7 @@ export component SettingsPanel inherits Rectangle {
         ] },
     ];
 
-    // Поверх открыто окно «Автокопия»: закрылось - клавиши снова у настроек.
+    // Поверх открыто подтверждение или выбор папки: закрылось - клавиши снова у настроек.
     in property <bool> covered;
 
     background: Dialog.backdrop;
@@ -688,8 +688,9 @@ export component SettingsPanel inherits Rectangle {
                                 color: Theme.ink(#b4b4bc);
                             }
 
-                            Text {
-                                text: Theme.android ? @tr("«Выбрать…» - папка Music в памяти телефона, другую папку можно вписать в поле") : @tr("Путь можно вставить вручную и нажать Enter");
+                            // На Android «Выбрать…» открывает своё окно выбора папки: подсказка не нужна.
+                            if !Theme.android: Text {
+                                text: @tr("Путь можно вставить вручную и нажать Enter");
                                 font-size: 12px * Theme.font-scale;
                                 color: Theme.ink(#7a7a84);
                                 wrap: word-wrap;

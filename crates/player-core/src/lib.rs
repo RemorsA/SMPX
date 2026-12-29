@@ -3,6 +3,7 @@ pub mod added;
 pub mod backup;
 pub mod bookmarks;
 pub mod cover;
+pub mod folders;
 pub mod i18n;
 pub mod library;
 pub mod library_cache;

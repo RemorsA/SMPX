@@ -7,6 +7,13 @@
 /// Файлы какого вида показывать в диалоге: подпись и расширения.
 pub type Filter<'a> = (&'a str, &'a [&'a str]);
 
+/// Память, с которой начинается своё окно выбора папки (`dialogs::storage`): подпись и корень.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Storage {
+    pub label: String,
+    pub root: std::path::PathBuf,
+}
+
 /// Отклик вибрацией (`haptic`): что случилось в окне.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Haptic {
@@ -68,6 +75,9 @@ mod tests {
 
         let filter = ("Toml", &["toml"][..]);
         assert_eq!(android::dialogs::pick_folder("t", None), None);
+        // Папку на Android выбирает своё окно; памятей для него вне Android нет.
+        const { assert!(android::dialogs::OWN_FOLDER_PICKER) };
+        assert_eq!(android::dialogs::storage(), Vec::new());
         assert_eq!(android::dialogs::pick_file("t", Some(Path::new("/")), filter), None);
 
         let file = std::env::temp_dir().join(format!("tmp-android-stub-{}", std::process::id()));

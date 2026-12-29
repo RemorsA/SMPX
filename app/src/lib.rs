@@ -6,6 +6,7 @@ mod app;
 mod background;
 mod backup_ui;
 mod bookmarks_ui;
+mod folders_ui;
 mod i18n;
 mod info_ui;
 mod library_ui;
@@ -91,9 +92,6 @@ pub fn window_shown(shown: bool) {
     with_app(|app| {
         app.set_window_hidden(!shown);
         app.watch_system_volume(shown);
-        if shown {
-            app.pick_if_access_given();
-        }
     });
 }
 
@@ -193,6 +191,15 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     });
     ui.on_pick_folder(|| {
         with_app(App::pick_folder);
+    });
+    ui.on_folders_enter(|index| {
+        with_app(|app| app.folder_entered(usize::try_from(index).unwrap_or(usize::MAX)));
+    });
+    ui.on_folders_up(|| {
+        with_app(App::folder_up);
+    });
+    ui.on_folders_choose(|| {
+        with_app(App::folder_chosen);
     });
     ui.on_request_file_access(|| {
         with_app(App::request_file_access);

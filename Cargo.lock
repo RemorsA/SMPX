@@ -4507,6 +4507,7 @@ dependencies = [
  "rfd",
  "slint",
  "slint-build",
+ "tempfile",
  "zbus",
 ]
 
