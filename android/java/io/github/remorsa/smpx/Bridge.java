@@ -242,7 +242,7 @@ public final class Bridge {
         // открывается на экране «Сейчас играет», а не на списке.
         Intent open = new Intent(context, NowActivity.class);
         openApp = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE);
-        smallIcon = context.getResources().getIdentifier("ic_note", "drawable", context.getPackageName());
+        smallIcon = context.getResources().getIdentifier("ic_record", "drawable", context.getPackageName());
         if (smallIcon == 0) {
             smallIcon = android.R.drawable.ic_media_play;
         }
