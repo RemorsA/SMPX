@@ -25,8 +25,9 @@ impl App {
         backup::default_dir(self.settings.music_dir.as_deref())
     }
 
-    /// Папку с музыкой выбрали впервые: автобэкап выключен, а в папке есть файл другого
-    /// устройства - предложить включить его. Папка читается в фоне.
+    /// Папку с музыкой выбрали впервые (свежая установка), автобэкап выключен: в папке есть файл
+    /// другого устройства - предложить восстановить из него; нет - автобэкап включается сам и
+    /// пишет свой файл (просьба пользователя 29.12.2026). Папка читается в фоне.
     pub(crate) fn offer_found_backup(&mut self) {
         let Some(dir) = self.backup_dir() else {
             return;
@@ -36,14 +37,16 @@ impl App {
         }
         let device = self.sync_state.device.clone();
         thread::spawn(move || {
-            let Some(other) = player_core::sync::newest_other(&dir, &device) else {
-                return;
-            };
-            in_main_thread(move |app| {
+            let other = player_core::sync::newest_other(&dir, &device);
+            in_main_thread(move |app| match other {
                 // Пока читалась папка, пользователь мог уже сам открыть что-то поверх.
-                if !app.ui.get_confirm_open() {
-                    app.offer_sync(other);
+                Some(other) if !app.ui.get_confirm_open() => app.offer_sync(other),
+                Some(_) => {}
+                None if !app.settings.sync => {
+                    app.sync_toggled(true);
+                    app.notify(tr("Автобэкап включён", "Auto backup is on"));
                 }
+                None => {}
             });
         });
     }

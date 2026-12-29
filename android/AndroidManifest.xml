@@ -16,7 +16,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Свой Java-код (android/java, classes.dex) - только мост к системе: служба игры в фоне,
-         MediaSession, фокус звука. Активность - системная NativeActivity, помощник Slint на Java
+         MediaSession, фокус звука, окно выбора папки. Активность - системная NativeActivity, помощник Slint на Java
          вшит в .so и грузится из памяти.
          extractNativeLibs="false": .so лежит в APK несжатым и не копируется при установке,
          на телефоне занимает место один раз.
@@ -54,6 +54,13 @@
             android:noHistory="true"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- «Выбрать…» в настройках: системное окно выбора папки. Ответ окна приходит только
+             в активность, а NativeActivity его не отдаёт, поэтому своя, прозрачная, поверх плеера. -->
+        <activity
+            android:name="io.github.remorsa.smpx.FolderActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Служба игры в фоне и кнопки её уведомления (Android 11-12), только для себя. -->
         <service

@@ -91,6 +91,9 @@ pub fn window_shown(shown: bool) {
     with_app(|app| {
         app.set_window_hidden(!shown);
         app.watch_system_volume(shown);
+        if shown {
+            app.pick_if_access_given();
+        }
     });
 }
 

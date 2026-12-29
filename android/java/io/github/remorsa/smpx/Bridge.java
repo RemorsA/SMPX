@@ -32,7 +32,8 @@ import java.util.Locale;
  * процессора, пока звучит музыка.
  *
  * Rust зовёт start, update, position и shutdown из своего потока. Всё, кроме shutdown,
- * делается по порядку в потоке "player-bridge": Rust не ждёт Java. Нажатия уходят в Rust
+ * делается по порядку в потоке "player-bridge": Rust не ждёт Java. Окно выбора папки -
+ * pickFolder, его ответ (FolderActivity) - команда FOLDER и takeFolder. Нажатия уходят в Rust
  * через command, её регистрирует Rust (RegisterNatives) до start. Номера команд, состояний и
  * флагов - те же, что в app/src/platform/android.rs.
  */
@@ -45,6 +46,13 @@ public final class Bridge {
     static final int SEEK_TO = 6;
     /** Открыть экран «Сейчас играет» (нажали на уведомление, NowActivity). */
     static final int OPEN_NOW = 7;
+    /** Ответ окна выбора папки (FolderActivity), аргумент - FOLDER_*. */
+    static final int FOLDER = 8;
+
+    static final int FOLDER_CANCELLED = 0;
+    static final int FOLDER_PICKED = 1;
+    static final int FOLDER_UNSUPPORTED = 2;
+    static final int FOLDER_OPENED = 3;
 
     static final int STOPPED = 0;
     static final int PLAYING = 1;
@@ -205,6 +213,30 @@ public final class Bridge {
         } catch (UnsatisfiedLinkError e) {
             Log.w(TAG, "команда не дошла до плеера: " + e);
         }
+    }
+
+    /** Папка из окна выбора, пока Rust её не забрал (takeFolder). */
+    private static volatile String pickedFolder;
+
+    /** Rust: открыть системное окно выбора папки, начать с папки start (путь или ""). */
+    static void pickFolder(Context context, String start) {
+        Intent intent = new Intent(context, FolderActivity.class)
+                .putExtra(FolderActivity.START, start)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+    }
+
+    /** FolderActivity: окно открылось, выбрали папку (path), отменили или папка не годится. */
+    static void folderAnswer(int answer, String path) {
+        pickedFolder = path;
+        send(FOLDER, answer);
+    }
+
+    /** Rust забирает выбранный путь. */
+    static String takeFolder() {
+        String path = pickedFolder;
+        pickedFolder = null;
+        return path;
     }
 
     static boolean foregroundWanted() {

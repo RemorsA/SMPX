@@ -48,8 +48,9 @@ impl App {
         }
     }
 
-    /// Системный диалог выбора папки (на Linux - через XDG-портал). Блокирует, поэтому в отдельном потоке.
-    /// Нет доступа к файлам (Android) - сначала просит его, папка выбирается, когда дадут.
+    /// Системный диалог выбора папки (на Linux - через XDG-портал, на Android - окно системы).
+    /// Блокирует, поэтому в отдельном потоке. Нет доступа к файлам (Android) - сначала просит
+    /// его, окно выбора открывается, когда доступ дали и плеер снова на экране.
     pub fn pick_folder(&mut self) {
         if !self.check_file_access() {
             self.pick_after_access = true;
@@ -96,12 +97,20 @@ impl App {
         if platform::file_access() {
             self.access_timer.stop();
             self.apply_library();
-            if std::mem::take(&mut self.pick_after_access) {
-                self.pick_folder();
-            }
+            self.pick_if_access_given();
         } else if self.access_polls >= ACCESS_POLLS {
             self.access_timer.stop();
             self.pick_after_access = false;
+        }
+    }
+
+    /// Доступ к файлам дали, а папку просили выбрать: открыть окно выбора. Пока сверху экран
+    /// настроек системы, Android не даст открыть окно плеера - тогда, когда плеер снова на экране
+    /// (`window_shown`).
+    pub(crate) fn pick_if_access_given(&mut self) {
+        if self.pick_after_access && !self.window_hidden && platform::file_access() {
+            self.pick_after_access = false;
+            self.pick_folder();
         }
     }
 
