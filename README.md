@@ -33,7 +33,7 @@ Builds are on the [Releases](https://github.com/RemorsA/SMPX/releases) page.
 
 ## Build from source
 
-Linux needs Rust (edition 2024), `pkg-config` and the ALSA and fontconfig development files (`libasound2-dev libfontconfig-dev` on Ubuntu, `alsa-lib fontconfig` on Arch).
+Linux needs Rust (edition 2024), `pkg-config` and the ALSA, fontconfig and JACK development files (`libasound2-dev libfontconfig-dev libjack-jackd2-dev` on Ubuntu, `alsa-lib fontconfig` and `pipewire-jack` or `jack2` on Arch). JACK is only needed to build: SMPX loads it at run time and starts without it.
 
 ```sh
 cargo build --release

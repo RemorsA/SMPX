@@ -16,11 +16,14 @@ jobs:
     # Built inside Ubuntu 22.04: the binary needs glibc 2.35 and runs on newer systems too.
     container: ubuntu:22.04
     steps:
+      # libjack-jackd2-dev: jack-sys needs jack.pc to build; the binary itself loads libjack at run
+      # time and starts without it.
       - name: Build tools
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config libasound2-dev libfontconfig-dev
+            ca-certificates curl git build-essential pkg-config libasound2-dev libfontconfig-dev \
+            libjack-jackd2-dev
       - uses: actions/checkout@v7
       - name: Rust
         run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
