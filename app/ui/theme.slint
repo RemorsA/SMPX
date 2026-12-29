@@ -15,24 +15,20 @@ export global Haptics {
 
 // Длительности анимаций. Окна поверх проявляются (`fade-in`) и гаснут (`fade-out`), экран
 // «Сейчас играет» выезжает снизу и уезжает вниз (`slide`), при смене трека обложка и название
-// проявляются заново (`swap`).
+// проявляются заново (`swap`), отпущенная обложка встаёт на место (`slide`).
 export global Motion {
-    // Анимации включены (`settings.animations`, раздел «ОПТИМИЗАЦИЯ»; ставит Rust). Выключены -
-    // все длительности 0: окна, экраны и значения встают на место сразу.
-    in-out property <bool> on: true;
-    out property <duration> fade-in: Motion.on ? 170ms : 0ms;
-    out property <duration> fade-out: Motion.on ? 120ms : 0ms;
-    out property <duration> slide: Motion.on ? 320ms : 0ms;
-    out property <duration> swap: Motion.on ? 260ms : 0ms;
+    out property <duration> fade-in: 170ms;
+    out property <duration> fade-out: 120ms;
+    out property <duration> slide: 320ms;
+    out property <duration> swap: 260ms;
     // Цвет акцента по новой обложке.
-    out property <duration> tint: Motion.on ? 400ms : 0ms;
+    out property <duration> tint: 400ms;
     // Сообщение снизу: появление и исчезание.
-    out property <duration> notice-in: Motion.on ? 200ms : 0ms;
-    out property <duration> notice-out: Motion.on ? 260ms : 0ms;
-    // Мелочи: переключатель, кусок полосы под пальцем, овал с числом, скругление обложки.
-    out property <duration> quick: Motion.on ? 120ms : 0ms;
-    out property <duration> pill: Motion.on ? 140ms : 0ms;
-    out property <duration> morph: Motion.on ? 250ms : 0ms;
+    out property <duration> notice-in: 200ms;
+    out property <duration> notice-out: 260ms;
+    // Мелочи: переключатель, кусок полосы под пальцем, овал с числом.
+    out property <duration> quick: 120ms;
+    out property <duration> pill: 140ms;
 }
 
 export global Theme {

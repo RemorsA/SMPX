@@ -2,7 +2,7 @@ import { Palette } from "std-widgets.slint";
 import { AudioOutput, SettingsPanel, SoundSystem, SoundSystems } from "settings.slint";
 import { BarChapter, EqButton, LinkPart, RepeatButton, RepeatMode, SeekBar, ShuffleButton, TextButton, Toast } from "widgets.slint";
 import { BackButton, SearchButton, SelectionBar, SettingsButton, SortBy, SortButton, SortChoice, SortLabels } from "top-bar.slint";
-import { CatalogKind, CatalogRow, HistoryEntry, SearchPanel, SearchTabKind, SearchTabSetting, TabTrack } from "search.slint";
+import { CatalogKind, CatalogRow, HistoryEntry, SearchPanel, SearchTabKind } from "search.slint";
 import { ConfirmPanel, FolderEntry, FolderPanel, PlaylistPickerPanel, PlaylistRow, SortPanel, TrackAction, TrackMenuPanel } from "dialogs.slint";
 import { BookmarkEdit, BookmarkRow, BookmarksPanel, ChapterLabel, ChaptersPanel } from "bookmarks.slint";
 import { NowPlaying } from "now-playing.slint";
@@ -12,7 +12,7 @@ import { TrackList, TrackRow } from "track-list.slint";
 import { EditRow, InfoEdit, TagRow, TrackInfo, TrackInfoPanel } from "track-info.slint";
 import { Haptics, Motion, Theme, ThemeChoice } from "theme.slint";
 
-export { AudioOutput, SoundSystem, SoundSystems, BarChapter, BookmarkEdit, BookmarkRow, CatalogKind, CatalogRow, EditRow, Haptics, HistoryEntry, InfoEdit, LinkPart, Motion, PlaylistRow, RepeatMode, SearchTabKind, SearchTabSetting, SortBy, SortChoice, SortLabels, TabTrack, TagRow, Theme, ThemeChoice, TrackAction, TrackInfo, TrackRow }
+export { AudioOutput, SoundSystem, SoundSystems, BarChapter, BookmarkEdit, BookmarkRow, CatalogKind, CatalogRow, EditRow, Haptics, HistoryEntry, InfoEdit, LinkPart, Motion, PlaylistRow, RepeatMode, SearchTabKind, SortBy, SortChoice, SortLabels, TagRow, Theme, ThemeChoice, TrackAction, TrackInfo, TrackRow }
 
 export component AppWindow inherits Window {
     title: "SMPX";
@@ -24,34 +24,21 @@ export component AppWindow inherits Window {
     default-font-size: 12px * Theme.font-scale;
     forward-focus: keys;
 
-    // Поиск. Окно поиска открыто; текст в его поле; открытая вкладка, порядок вкладок после
-    // «Истории» и раздел каталога. Списки вкладок, уже суженные текстом, даёт Rust.
+    // Поиск. Окно поиска открыто; текст в его поле; открытая вкладка и раздел каталога.
+    // Списки вкладок, уже суженные текстом, даёт Rust.
     in-out property <bool> search-open;
     in-out property <string> search-input;
     in-out property <SearchTabKind> search-tab;
-    // Вкладки окна поиска после «Истории»: видимые (окно поиска) и все с отметкой (настройки).
-    in property <[SearchTabKind]> search-tabs;
-    in property <[SearchTabSetting]> search-tab-settings;
-    callback search-tab-shown(int, bool);
-    // Раздел «РЕЗЕРВНАЯ КОПИЯ»: импорт и экспорт, автобэкап в выбранную папку (`sync_ui.rs`).
-    in-out property <bool> sync-enabled;
-    in-out property <string> sync-dir-input;
-    in property <bool> picking-sync-dir;
-    in property <string> sync-note;
-    in property <string> sync-status;
+    // Раздел «РЕЗЕРВНАЯ КОПИЯ»: импорт и экспорт (`backup_ui.rs`).
     in property <bool> backup-busy;
     in property <string> backup-status;
-    callback sync-toggled(bool);
-    callback pick-sync-dir();
-    callback sync-dir-entered(string);
     callback export-backup();
     callback import-backup();
     in-out property <CatalogKind> catalog-kind: CatalogKind.artist;
     in property <[HistoryEntry]> search-history;
     in property <bool> search-has-history;
     in property <[CatalogRow]> catalog;
-    // Треки вкладки подборки и плейлисты (вкладка «Плейлисты» и окно выбора плейлиста).
-    in property <[TabTrack]> tab-tracks;
+    // Плейлисты: вкладка «Плейлисты» и окно выбора плейлиста.
     in property <[PlaylistRow]> playlists;
     // Новый плейлист: поле открыто, название, ошибка.
     in-out property <bool> new-playlist-open;
@@ -59,20 +46,19 @@ export component AppWindow inherits Window {
     in property <string> new-playlist-error;
     // Текст применённого запроса: с ним открывается поле поиска.
     in property <string> search-prefill;
-    // Список отфильтрован поиском: перед полем кнопка «назад», в поле - запрос. `search-scope` -
-    // по какому полю искали каталогом или ссылкой («Исполнитель»), пусто - по тексту.
+    // Открыт не главный список (отбор поиском, плейлист, папка): перед полем кнопка «назад»,
+    // в поле - запрос. `search-scope` - по какому полю искали каталогом или ссылкой
+    // («Исполнитель», «Папка»), пусто - по тексту.
     in property <bool> search-active;
     in property <string> search-label;
     in property <string> search-scope;
-    // Растёт при каждом новом отборе: список прокручивается к строке `list-scroll-row`
-    // (-1 - на `list-scroll-offset` от начала).
+    // Растёт при каждом новом отборе: список прокручивается на `list-scroll-offset` от начала.
     in property <int> list-generation;
-    in property <int> list-scroll-row: -1;
     in property <length> list-scroll-offset;
     // Докуда прокручен список сейчас: Rust запоминает это, уходя из всей библиотеки в отбор.
     out property <length> list-scrolled: track-list.scrolled;
     // Сортировка открытого списка (у каждого списка своя), окно «Сортировка», какой это список
-    // и есть ли у него собственный порядок (подборка, плейлист).
+    // и есть ли у него собственный порядок (плейлист).
     in-out property <SortChoice> tracks-sort: { by: SortBy.artist, descending: false };
     in-out property <bool> sort-open;
     in property <string> sort-subtitle;
@@ -88,7 +74,6 @@ export component AppWindow inherits Window {
     in property <string> menu-artist;
     in property <[LinkPart]> menu-artist-parts;
     in property <string> menu-album;
-    in property <bool> menu-favorite;
     in property <bool> menu-in-playlist;
     // Подтверждение (удаление, очистка истории, импорт, перезапись чужой копии).
     in-out property <bool> confirm-open;
@@ -96,8 +81,6 @@ export component AppWindow inherits Window {
     in property <string> confirm-message;
     // Надпись красной кнопки: «В корзину» у треков, «Очистить» у истории поиска.
     in property <string> confirm-button: @tr("В корзину");
-    // Надпись второй кнопки: «Отмена», у чужой копии в папке автобэкапа - «Другая папка».
-    in property <string> confirm-cancel: @tr("Отмена");
     // Окно «Добавить в плейлист».
     in-out property <bool> picker-open;
     in property <string> picker-subtitle;
@@ -153,8 +136,6 @@ export component AppWindow inherits Window {
     in property <string> folders-note;
     in property <string> settings-error;
     in-out property <string> music-dir-input;
-    in-out property <bool> watch-enabled;
-    in-out property <bool> folder-lists-enabled;
     in-out property <bool> settings-open;
     in property <[TrackRow]> tracks;
     in property <string> tracks-empty-text;
@@ -235,10 +216,8 @@ export component AppWindow inherits Window {
     callback toggle-shuffle();
     // «⋯» у играющего трека (футер, экран «Сейчас играет»): его меню.
     callback open-current-menu();
-    // Пока true, раз в кадр вызывается tick(): эквалайзер, время, переход к следующему треку.
+    // Пока true, раз в кадр (33 мс) вызывается tick(): спектр, время, переход к следующему треку.
     in property <bool> ticking;
-    // Шаг кадров: без эквалайзера реже - время и полоса столько не меняются.
-    in property <duration> frame-interval: 33ms;
 
     callback pick-folder();
     callback folders-enter(int);
@@ -248,18 +227,9 @@ export component AppWindow inherits Window {
     callback folders-closed();
     callback request-file-access();
     callback folder-entered(string);
-    callback watch-toggled(bool);
-    callback folder-lists-toggled(bool);
-    // Настройки «Вращать обложку» и «Продолжить воспроизведение после закрытия окна».
-    in-out property <bool> spin-cover;
-    callback spin-cover-toggled(bool);
+    // Настройка «Продолжить воспроизведение после закрытия окна».
     in-out property <bool> keep-playing;
     callback keep-playing-toggled(bool);
-    // Раздел «Оптимизация»: эквалайзер и анимации (длительности - `Motion.on`, его ставит Rust).
-    in-out property <bool> spectrum-enabled: true;
-    callback spectrum-toggled(bool);
-    in-out property <bool> animations: true;
-    callback animations-toggled(bool);
     // Раздел «Звук»: звуковая система, какие есть на машине, её устройства (перечитываются при
     // каждом открытии настроек), выбранное (пусто - по умолчанию) и ошибка переключения.
     in property <SoundSystem> audio-system;
@@ -278,6 +248,8 @@ export component AppWindow inherits Window {
     callback sync-library();
     callback sort-changed(SortChoice);
     callback play-track(int);
+    // Строка папки в списке: войти в неё.
+    callback open-folder(int);
     // Отметить строку в режиме выбора; `true` - Shift: от прошлой отмеченной до этой.
     callback select-track(int, bool);
     callback selection-cancel();
@@ -291,8 +263,6 @@ export component AppWindow inherits Window {
     callback track-action(TrackAction);
     // Красная кнопка в окне подтверждения: что подтверждено, знает Rust.
     callback confirm-accepted();
-    // Вторая кнопка в окне подтверждения (окно уже закрыто).
-    callback confirm-declined();
     // Окно «Добавить в плейлист»: плейлист по номеру; создать новый (и на вкладке «Плейлисты»).
     callback pick-playlist(int);
     callback create-playlist(string);
@@ -302,11 +272,7 @@ export component AppWindow inherits Window {
     callback search-tab-changed(SearchTabKind);
     // Ctrl+Tab в окне поиска: соседняя вкладка (1 или -1), по кругу; вкладку ставит Rust.
     callback search-step-tab(int);
-    // Трек на вкладке подборки: список становится подборкой и прокручивается к нему.
-    callback pick-tab-track(int);
     callback cycle-repeat();
-    // Настройки: переставить вкладку поиска.
-    callback move-search-tab(int, int);
     // «О треке» для играющего трека: с экрана «Сейчас играет».
     callback show-current-info();
     // Окно поиска открыли: история и каталог целиком.
@@ -651,7 +617,7 @@ export component AppWindow inherits Window {
     }
 
     Timer {
-        interval: root.frame-interval;
+        interval: 33ms;
         running: root.ticking;
         triggered => {
             root.tick();
@@ -773,7 +739,6 @@ export component AppWindow inherits Window {
                     border-radius: root.card-radius;
                     tracks: root.tracks;
                     generation: root.list-generation;
-                    scroll-row: root.list-scroll-row;
                     scroll-offset: root.list-scroll-offset;
                     current-index: root.current-index;
                     selecting: root.selecting;
@@ -786,6 +751,9 @@ export component AppWindow inherits Window {
                     // открывает экран «Сейчас играет», без паузы.
                     play-track(index) => {
                         root.activate-track(index);
+                    }
+                    open-folder(index) => {
+                        root.open-folder(index);
                     }
                     select-track(index, shift) => {
                         root.select-track(index, shift);
@@ -1035,7 +1003,6 @@ export component AppWindow inherits Window {
                         compact: root.compact;
                         cover: root.cover;
                         has-cover: root.has-cover;
-                        spin-cover: root.spin-cover;
                         title: root.now-title;
                         artist: root.now-artist;
                         artist-parts: root.now-artist-parts;
@@ -1048,7 +1015,6 @@ export component AppWindow inherits Window {
                         volume <=> root.volume;
                         accent: root.accent;
                         accent-dark-text: root.accent-dark-text;
-                        card-color: root.card-color;
                         open-menu => {
                             root.open-current-menu();
                         }
@@ -1171,7 +1137,6 @@ export component AppWindow inherits Window {
             can-play: root.has-track || root.tracks.length > 0;
             has-track: root.has-track;
             playing: root.playing;
-            spin-cover: root.spin-cover;
             muted: root.muted;
             volume <=> root.volume;
             progress: root.progress;
@@ -1260,10 +1225,8 @@ export component AppWindow inherits Window {
         has-history: root.search-has-history;
         covered: root.confirm-open;
         catalog: root.catalog;
-        tab-tracks: root.tab-tracks;
         playlists: root.playlists;
         tab <=> root.search-tab;
-        tabs: root.search-tabs;
         kind <=> root.catalog-kind;
         new-playlist-open <=> root.new-playlist-open;
         new-playlist-name <=> root.new-playlist-name;
@@ -1300,9 +1263,6 @@ export component AppWindow inherits Window {
         }
         tab-changed(kind) => {
             root.search-tab-changed(kind);
-        }
-        pick-tab-track(row) => {
-            root.pick-tab-track(row);
         }
         open-playlist(row) => {
             root.open-playlist(row);
@@ -1344,14 +1304,11 @@ export component AppWindow inherits Window {
         width: root.safe-width;
         height: root.safe-height;
         music-dir-input <=> root.music-dir-input;
-        watch-enabled <=> root.watch-enabled;
-        folder-lists-enabled <=> root.folder-lists-enabled;
         picking-folder: root.picking-folder;
         error: root.settings-error;
         library-status: root.library-status;
         can-sync: root.has-music-dir;
         scanning: root.scanning;
-        search-tabs: root.search-tab-settings;
         theme: root.theme-choice;
         language <=> root.language;
         language-picked(index) => {
@@ -1373,16 +1330,7 @@ export component AppWindow inherits Window {
         folder-entered(path) => {
             root.folder-entered(path);
         }
-        spin-cover <=> root.spin-cover;
         keep-playing <=> root.keep-playing;
-        spectrum-enabled <=> root.spectrum-enabled;
-        animations <=> root.animations;
-        spectrum-toggled(on) => {
-            root.spectrum-toggled(on);
-        }
-        animations-toggled(on) => {
-            root.animations-toggled(on);
-        }
         audio-system: root.audio-system;
         audio-available: root.audio-available;
         audio-outputs: root.audio-outputs;
@@ -1394,49 +1342,20 @@ export component AppWindow inherits Window {
         audio-output-picked(id) => {
             root.audio-output-picked(id);
         }
-        spin-cover-toggled(on) => {
-            root.spin-cover-toggled(on);
-        }
         keep-playing-toggled(on) => {
             root.keep-playing-toggled(on);
-        }
-        watch-toggled(enabled) => {
-            root.watch-toggled(enabled);
-        }
-        folder-lists-toggled(on) => {
-            root.folder-lists-toggled(on);
         }
         sync => {
             root.sync-library();
         }
-        tab-shown(index, on) => {
-            root.search-tab-shown(index, on);
-        }
         covered: root.confirm-open || root.folders-open;
-        sync-enabled <=> root.sync-enabled;
-        sync-dir-input <=> root.sync-dir-input;
-        picking-sync-dir: root.picking-sync-dir;
-        sync-note: root.sync-note;
-        sync-status: root.sync-status;
         backup-busy: root.backup-busy;
         backup-status: root.backup-status;
-        sync-toggled(on) => {
-            root.sync-toggled(on);
-        }
-        pick-sync-dir => {
-            root.pick-sync-dir();
-        }
-        sync-dir-entered(text) => {
-            root.sync-dir-entered(text);
-        }
         export-backup => {
             root.export-backup();
         }
         import-backup => {
             root.import-backup();
-        }
-        move-tab(from, to) => {
-            root.move-search-tab(from, to);
         }
     }
 
@@ -1450,9 +1369,7 @@ export component AppWindow inherits Window {
         artist: root.menu-artist;
         artist-parts: root.menu-artist-parts;
         album: root.menu-album;
-        favorite: root.menu-favorite;
         in-playlist: root.menu-in-playlist;
-        accent: root.accent;
 
         close => {
             root.menu-open = false;
@@ -1592,7 +1509,6 @@ export component AppWindow inherits Window {
         title: root.confirm-title;
         message: root.confirm-message;
         confirm-text: root.confirm-button;
-        cancel-text: root.confirm-cancel;
 
         // Под подтверждением бывает окно поиска или настройки: фокус возвращают они сами (`covered`).
         close => {
@@ -1603,9 +1519,6 @@ export component AppWindow inherits Window {
         }
         confirm => {
             root.confirm-accepted();
-        }
-        declined => {
-            root.confirm-declined();
         }
     }
 

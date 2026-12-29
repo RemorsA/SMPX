@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use player_core::playback::Playback;
 use player_core::search::Query;
-use player_core::stats::Listen;
 
 use crate::app::{App, output_gain};
 use crate::platform::MediaSession;
@@ -32,7 +31,6 @@ pub struct Handover {
     queue_query: Option<Query>,
     /// Порядок «Перемешать»; пусто - очередь перемешается заново.
     shuffled: Vec<PathBuf>,
-    listen: Listen,
     /// Открыт экран «Сейчас играет» (нажали на уведомление - он и откроется).
     now_open: bool,
 }
@@ -63,7 +61,6 @@ impl App {
             queue,
             queue_query: self.queue_query.clone(),
             shuffled,
-            listen: self.listen.clone(),
             now_open: self.ui.get_now_open(),
         };
         // Трек уехал вместе со звуком: его место здесь больше не пишется.
@@ -107,7 +104,6 @@ impl App {
                 self.restore_mute(handover.muted);
                 self.duration = handover.duration.or(self.tracks[index].duration);
                 self.show_track(index);
-                self.listen = handover.listen;
                 self.parked = waiting;
                 self.load_cover(handover.path);
                 self.set_playing(handover.want_play);

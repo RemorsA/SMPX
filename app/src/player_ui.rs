@@ -10,7 +10,6 @@ use player_core::accent::{Accent, DEFAULT_ACCENT, accent_color};
 use player_core::cover;
 use player_core::playback::{OpenedTrack, PlaybackError};
 use player_core::settings::Repeat;
-use player_core::stats::Listen;
 use slint::{Color, ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer, SharedString, TimerMode};
 
 use crate::app::{App, output_gain};
@@ -39,8 +38,8 @@ const BAR_EPSILON: f32 = 0.002;
 /// дальше трек встаёт с сообщением, а не открывает выход по кругу.
 const MAX_RETRIES: u32 = 3;
 const RETRY_WINDOW: Duration = Duration::from_secs(10);
-/// Шаг движка, пока окно спрятано. Чаще не нужно: прослушивание считается шагами до секунды,
-/// место пишется раз в 5 с, переход на следующий трек опоздает не больше чем на шаг.
+/// Шаг движка, пока окно спрятано. Чаще не нужно: место пишется раз в 5 с, переход на
+/// следующий трек опоздает не больше чем на шаг.
 const ENGINE_STEP: Duration = Duration::from_millis(250);
 
 impl App {
@@ -195,7 +194,7 @@ impl App {
         self.playback.is_playing() || (self.opening.is_some() && self.want_play && !self.silenced())
     }
 
-    /// Трек в футере и в списке: названия, закладки, счёт прослушивания с нуля. Звук не трогает;
+    /// Трек в футере и в списке: названия, закладки. Звук не трогает;
     /// `duration` уже стоит.
     pub(crate) fn show_track(&mut self, index: usize) {
         let Some(track) = self.tracks.get(index) else {
@@ -211,7 +210,6 @@ impl App {
         self.ui.set_has_track(true);
         self.set_current(Some(index));
         self.current_path = Some(path.clone());
-        self.listen = Listen::default();
         self.load_bookmarks(path);
         self.media_track_shown(index);
     }
@@ -234,8 +232,9 @@ impl App {
             let at = self.parked.unwrap_or_default();
             self.play_index_at(index, at);
         } else if !self.view.is_empty() {
-            // Ничего не выбрано: первый трек видимого списка, а сам список - очередь.
-            self.click_track(0);
+            // Ничего не выбрано: первый трек видимого списка (папки над ним не в счёт), а сам
+            // список - очередь.
+            self.click_view(0);
         }
     }
 
@@ -529,8 +528,8 @@ impl App {
         }
     }
 
-    /// Шаг движка, окно для него не нужно: конец трека и переход к следующему, счёт
-    /// прослушиваний, место для продолжения, панель системы.
+    /// Шаг движка, окно для него не нужно: конец трека и переход к следующему, место для
+    /// продолжения, панель системы.
     pub fn engine_tick(&mut self) {
         if self.playback.is_finished() {
             self.track_finished();
@@ -538,9 +537,6 @@ impl App {
         self.check_output();
         let playing = self.playback.is_playing();
         if playing {
-            if self.listen.advance(self.playback.position(), self.duration) {
-                self.count_listen();
-            }
             self.remember_place(false);
         }
         if self.window_hidden {
@@ -553,29 +549,25 @@ impl App {
         self.quit_if_idle();
     }
 
-    /// Кадр окна, пока что-то играет или полосы спектра опадают. Спектр выключен
-    /// (раздел «ОПТИМИЗАЦИЯ») - он не считается.
+    /// Кадр окна, пока что-то играет или полосы спектра опадают.
     pub fn frame(&mut self) {
         self.engine_tick();
         let playing = self.playback.is_playing();
-        let spectrum = self.settings.spectrum;
-        if spectrum {
-            if playing {
-                let sample_rate = self.playback.latest_samples(&mut self.samples);
-                self.spectrum.update(&self.samples, sample_rate);
-            } else {
-                self.spectrum.fall();
-            }
-            for (index, &level) in self.spectrum.levels().iter().enumerate() {
-                let shown = self.bars.row_data(index).unwrap_or_default();
-                if (shown - level).abs() > BAR_EPSILON || (level == 0.0 && shown != 0.0) {
-                    self.bars.set_row_data(index, level);
-                }
+        if playing {
+            let sample_rate = self.playback.latest_samples(&mut self.samples);
+            self.spectrum.update(&self.samples, sample_rate);
+        } else {
+            self.spectrum.fall();
+        }
+        for (index, &level) in self.spectrum.levels().iter().enumerate() {
+            let shown = self.bars.row_data(index).unwrap_or_default();
+            if (shown - level).abs() > BAR_EPSILON || (level == 0.0 && shown != 0.0) {
+                self.bars.set_row_data(index, level);
             }
         }
         self.show_time();
 
-        if !playing && (!spectrum || self.spectrum.is_silent()) {
+        if !playing && self.spectrum.is_silent() {
             self.ui.set_ticking(false);
         }
     }

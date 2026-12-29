@@ -49,8 +49,6 @@ export component PlayerBar inherits Rectangle {
     in property <bool> compact;
     in property <image> cover;
     in property <bool> has-cover;
-    // Обложка - вращающаяся пластинка (настройка «Вращать обложку»).
-    in property <bool> spin-cover;
     in property <string> title;
     in property <string> artist;
     // Исполнитель по кускам: имена - ссылки в поиск.
@@ -65,8 +63,6 @@ export component PlayerBar inherits Rectangle {
     // Цвет по обложке играющего трека.
     in property <color> accent: #ffffff;
     in property <bool> accent-dark-text;
-    // Цвет карточки под футером: им залито отверстие пластинки.
-    in property <color> card-color: Theme.ink(#1e1e24);
 
     callback toggle-play();
     // «⋯» слева от обложки: меню играющего трека.
@@ -149,9 +145,6 @@ export component PlayerBar inherits Rectangle {
                 height: 64px;
                 cover: root.cover;
                 has-cover: root.has-cover;
-                spin: root.spin-cover;
-                playing: root.playing;
-                hole-color: root.card-color;
             }
 
             VerticalLayout {

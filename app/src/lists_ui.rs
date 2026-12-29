@@ -1,19 +1,17 @@
-//! Меню трека, режим выбора, удаление в корзину, избранное, плейлисты и прослушивания.
+//! Меню трека, режим выбора, удаление в корзину, плейлисты.
 
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::SystemTime;
 
-use player_core::folder_lists;
+use player_core::bookmarks;
 use player_core::playlists::{self, PlaylistError};
-use player_core::search::{self, Collection, Query};
-use player_core::{bookmarks, stats};
+use player_core::search::{self, Query};
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::app::{App, Confirm};
 use crate::i18n::tr;
 use crate::platform;
-use crate::search_ui::{Scroll, artist_links};
+use crate::search_ui::artist_links;
 use crate::{PlaylistRow, TrackAction, text};
 
 impl App {
@@ -24,32 +22,12 @@ impl App {
         self.ui.set_notice_generation(self.notice_generation);
     }
 
-    // Прослушивания.
-
-    /// Играющий трек набрал прослушивание: счёт и дата - в `plays.toml` и в трек библиотеки.
-    pub(crate) fn count_listen(&mut self) {
-        let Some(path) = self.current_path.clone() else {
-            return;
-        };
-        let record = self.play_stats.record(&path, SystemTime::now());
-        if let Some(track) = self.current.and_then(|index| self.tracks.get_mut(index))
-            && track.path == path
-        {
-            stats::apply(track, record);
-        }
-        let Some(file) = &self.plays_path else {
-            return;
-        };
-        if let Err(err) = self.play_stats.save(file) {
-            eprintln!("Счёт прослушиваний не сохранён ({}): {err}", file.display());
-        }
-    }
-
     // Меню трека.
 
-    /// Правая кнопка или «⋯» у строки списка: окно с пунктами для этого трека.
+    /// Правая кнопка или «⋯» у строки списка: окно с пунктами для этого трека. У строки папки
+    /// меню нет.
     pub fn open_menu(&mut self, row: usize) {
-        if let Some(&index) = self.view.get(row) {
+        if let Some(index) = self.row_track(row) {
             self.open_track_menu(index);
         }
     }
@@ -73,7 +51,6 @@ impl App {
         self.ui.set_menu_artist(track.artist.as_deref().unwrap_or_default().into());
         self.ui.set_menu_artist_parts(artist_links(track.artist.as_deref()));
         self.ui.set_menu_album(track.album.as_deref().unwrap_or_default().into());
-        self.ui.set_menu_favorite(self.favorites.contains(&track.path));
         self.ui.set_menu_in_playlist(in_playlist);
         self.menu_path = Some(track.path.clone());
         self.ui.set_menu_open(true);
@@ -81,7 +58,7 @@ impl App {
 
     /// Delete на строке списка: подтверждение удаления этого трека.
     pub fn delete_row(&mut self, row: usize) {
-        if let Some(track) = self.view.get(row).and_then(|&index| self.tracks.get(index)) {
+        if let Some(track) = self.row_track(row).and_then(|index| self.tracks.get(index)) {
             self.ask_delete(vec![track.path.clone()], false);
         }
     }
@@ -97,7 +74,6 @@ impl App {
         match action {
             TrackAction::Info => self.show_track_info(index),
             TrackAction::Bookmarks => self.open_bookmarks_for(path),
-            TrackAction::Favorite => self.toggle_favorite(path),
             TrackAction::AddToPlaylist => self.open_picker(vec![path], false),
             TrackAction::RemoveFromPlaylist => self.remove_from_playlist(&path),
             TrackAction::Select => {
@@ -110,37 +86,11 @@ impl App {
         }
     }
 
-    // Избранное.
-
-    fn toggle_favorite(&mut self, path: PathBuf) {
-        let favorite = !self.favorites.contains(&path);
-        if !self.favorites.set(&path, favorite, SystemTime::now()) {
-            return;
-        }
-        if let Some(file) = &self.favorites_path
-            && let Err(err) = self.favorites.save(file)
-        {
-            self.notify(tr(format!("Избранное не сохранено: {err}"), format!("Favorites not saved: {err}")));
-            return;
-        }
-        self.notify(if favorite {
-            tr("Добавлено в избранное", "Added to favorites")
-        } else {
-            tr("Убрано из избранного", "Removed from favorites")
-        });
-        let favorites = Query::Collection(Collection::Favorites);
-        if self.query.as_ref() == Some(&favorites) || self.queue_query.as_ref() == Some(&favorites) {
-            self.refresh_lists();
-        }
-    }
-
     // Плейлисты.
 
     /// Плейлисты, в имени которых есть все набранные слова: вкладка «Плейлисты» и окно выбора.
     /// Подсветка «уже здесь» - у плейлистов, где есть все треки открытого окна
     /// «Добавить в плейлист» (`picker_paths`); на вкладке окна поиска подсветки нет.
-    /// На вкладке за своими плейлистами - папки внутри папки с музыкой (`folder_lists`),
-    /// если это включено в настройках; в окне выбора их нет: в папку трек не добавить.
     pub(crate) fn show_playlists(&mut self, typed: &str) {
         let names = match &self.playlists_dir {
             Some(dir) => playlists::list(dir).unwrap_or_else(|err| {
@@ -149,8 +99,7 @@ impl App {
             }),
             None => Vec::new(),
         };
-        let in_picker = self.ui.get_picker_open();
-        let picking = in_picker && !self.picker_paths.is_empty();
+        let picking = self.ui.get_picker_open() && !self.picker_paths.is_empty();
         let words = search::words(typed);
         let wanted = |name: &str| search::has_words(&search::words(name), &words);
         let mut rows = Vec::new();
@@ -159,22 +108,8 @@ impl App {
             let paths = self.playlists_dir.as_ref().and_then(|dir| playlists::load(dir, &name).ok()).unwrap_or_default();
             let count = playlists::indices(&self.tracks, &paths).len();
             let contains = picking && self.picker_paths.iter().all(|path| paths.contains(path));
-            rows.push(PlaylistRow { name: name.as_str().into(), count: text::tracks_label(count).into(), contains, folder: false });
-            self.playlist_rows.push(Query::Playlist(name));
-        }
-        if !in_picker
-            && self.settings.folder_playlists
-            && let Some(music_dir) = &self.settings.music_dir
-        {
-            for list in folder_lists::lists(&self.tracks, music_dir).into_iter().filter(|list| wanted(&list.name)) {
-                rows.push(PlaylistRow {
-                    name: list.name.as_str().into(),
-                    count: text::tracks_label(list.count).into(),
-                    contains: false,
-                    folder: true,
-                });
-                self.playlist_rows.push(Query::Folder(list.name));
-            }
+            rows.push(PlaylistRow { name: name.as_str().into(), count: text::tracks_label(count).into(), contains });
+            self.playlist_rows.push(name);
         }
         self.ui.set_playlists(ModelRc::from(Rc::new(VecModel::from(rows))));
     }
@@ -198,7 +133,7 @@ impl App {
 
     /// Выбрали плейлист в окне «Добавить в плейлист».
     pub fn pick_playlist(&mut self, row: usize) {
-        if let Some(Query::Playlist(name)) = self.playlist_rows.get(row).cloned() {
+        if let Some(name) = self.playlist_rows.get(row).cloned() {
             self.add_to_playlist(&name);
         }
     }
@@ -264,7 +199,7 @@ impl App {
     /// Крестик у плейлиста на вкладке: файл плейлиста удаляется насовсем (не в корзину),
     /// треки остаются на месте.
     pub fn delete_playlist(&mut self, row: usize) {
-        let (Some(Query::Playlist(name)), Some(dir)) = (self.playlist_rows.get(row).cloned(), self.playlists_dir.clone()) else {
+        let (Some(name), Some(dir)) = (self.playlist_rows.get(row).cloned(), self.playlists_dir.clone()) else {
             return;
         };
         if let Err(err) = playlists::delete(&dir, &name) {
@@ -277,11 +212,11 @@ impl App {
         let gone = Some(Query::Playlist(name.clone()));
         if self.queue_query == gone {
             // Очередь доигрывает свои треки; при следующем отборе (скан, сортировка) она -
-            // вся библиотека.
+            // треки главной.
             self.queue_query = None;
         }
         if self.query == gone {
-            self.set_query(None, Scroll::Top);
+            self.leave_to_folder();
         }
         let filter = self.search_filter();
         self.show_playlists(&filter);
@@ -305,13 +240,16 @@ impl App {
     /// Щелчок по строке в режиме выбора или с Ctrl: отметить или снять; с Shift - отметить всё
     /// от прошлой отмеченной строки до этой. Ничего не отмечено - режим выключается.
     pub fn select_track(&mut self, row: usize, range: bool) {
-        let Some(&index) = self.view.get(row) else {
+        let Some(pos) = self.view_pos(row) else {
+            // Строка папки (Enter в режиме выбора): войти в неё, как щелчком.
+            self.open_folder(row);
             return;
         };
+        let index = self.view[pos];
         let from = if range { self.anchor.and_then(|anchor| self.view.iter().position(|&shown| shown == anchor)) } else { None };
         match from {
             Some(from) => {
-                let (start, end) = (from.min(row), from.max(row));
+                let (start, end) = (from.min(pos), from.max(pos));
                 for &shown in &self.view[start..=end] {
                     self.selected.insert(self.tracks[shown].path.clone());
                 }
@@ -423,15 +361,14 @@ impl App {
         };
         self.delete_paths = paths;
         self.delete_selection = selection;
-        self.ask(Confirm::Delete, &title, &message, tr("В корзину", "Move to trash"), None);
+        self.ask(Confirm::Delete, &title, &message, tr("В корзину", "Move to trash"));
     }
 
-    /// Окно подтверждения: `button` - красная кнопка, `cancel` - вторая (`None` - «Отмена»).
-    pub(crate) fn ask(&mut self, kind: Confirm, title: &str, message: &str, button: &str, cancel: Option<&str>) {
+    /// Окно подтверждения: `button` - красная кнопка, вторая - «Отмена».
+    pub(crate) fn ask(&mut self, kind: Confirm, title: &str, message: &str, button: &str) {
         self.ui.set_confirm_title(title.into());
         self.ui.set_confirm_message(message.into());
         self.ui.set_confirm_button(button.into());
-        self.ui.set_confirm_cancel(cancel.unwrap_or(tr("Отмена", "Cancel")).into());
         self.confirm = kind;
         self.ui.set_confirm_open(true);
     }
@@ -442,14 +379,6 @@ impl App {
             Confirm::Delete => self.confirm_delete(),
             Confirm::ClearHistory => self.search_clear_history(),
             Confirm::Import => self.confirm_import(),
-            Confirm::Overwrite => self.sync_overwrite(),
-        }
-    }
-
-    /// Вторая кнопка в окне подтверждения (окно уже закрыто): «Отмена» ничего не делает.
-    pub fn confirm_declined(&mut self) {
-        if self.confirm == Confirm::Overwrite {
-            self.pick(crate::folders_ui::PickFor::SyncDir);
         }
     }
 

@@ -1,4 +1,5 @@
-//! Папка с музыкой, скан библиотеки и слежение за изменениями.
+//! Папка с музыкой, скан библиотеки и слежение за изменениями (идёт всегда, пока папка выбрана
+//! и доступна: изменения в ней - новый скан).
 
 use std::io;
 use std::thread;
@@ -84,22 +85,6 @@ impl App {
         }
     }
 
-    pub fn set_watch(&mut self, enabled: bool) {
-        self.ui.set_settings_error(SharedString::new());
-        self.settings.watch_music_dir = enabled;
-        self.save_settings();
-        self.restart_watcher();
-    }
-
-    /// «Плейлисты по папкам»: вкладка «Плейлисты» перестраивается сразу.
-    pub fn set_folder_lists(&mut self, on: bool) {
-        self.ui.set_settings_error(SharedString::new());
-        self.settings.folder_playlists = on;
-        self.save_settings();
-        let filter = self.search_filter();
-        self.show_playlists(&filter);
-    }
-
     pub(crate) fn save_settings(&self) {
         let Some(path) = &self.settings_path else {
             return;
@@ -119,16 +104,17 @@ impl App {
         }
     }
 
-    /// Показывает текущую папку, сканирует её и запускает слежение по настройкам.
+    /// Показывает текущую папку, сканирует её и запускает слежение.
     /// Папка не выбрана или нет доступа к файлам - ничего не сканируется: скан без доступа
     /// нашёл бы ноль треков.
     pub fn apply_library(&mut self) {
         let access = self.check_file_access();
-        self.ui.set_watch_enabled(self.settings.watch_music_dir);
-        self.ui.set_folder_lists_enabled(self.settings.folder_playlists);
-        // Другая папка - другая библиотека: поиск и очередь с начала.
+        // Другая папка - другая библиотека: поиск, уровень папки и очередь с начала.
         self.tracks.clear();
         self.query = None;
+        self.folder.clear();
+        self.folder_scrolls.clear();
+        self.library_scroll = None;
         self.queue_query = None;
         self.library_note = tr("Чтение библиотеки…", "Reading the library…").into();
         self.library_changed();
@@ -143,7 +129,6 @@ impl App {
             self.ui.set_library_status(SharedString::new());
             self.ui.set_has_music_dir(false);
             self.ui.set_music_dir_input(SharedString::new());
-            self.restart_sync();
             return;
         };
         self.ui.set_has_music_dir(true);
@@ -153,13 +138,10 @@ impl App {
             self.scan_generation += 1;
             self.watcher = None;
             self.ui.set_scanning(false);
-            self.restart_sync();
             return;
         }
         self.restart_watcher();
         self.rescan();
-        // Синхронизация - в папке с музыкой: другая папка - другой файл.
-        self.restart_sync();
     }
 
     /// Сканирует папку в фоне. Пока идёт скан, в окне остаётся прежний список; списка ещё нет
@@ -230,13 +212,12 @@ impl App {
         }
     }
 
-    /// Новый список библиотеки в окно: даты добавления, прослушивания, порядок. Список тот же,
+    /// Новый список библиотеки в окно: даты добавления, порядок. Список тот же,
     /// что уже показан (скан подтвердил кэш, слежение ничего не нашло), - окно не трогается.
     fn show_tracks(&mut self, mut tracks: Vec<Track>) {
         if self.added_log.stamp(&mut tracks, SystemTime::now()) {
             self.save_added_log();
         }
-        self.play_stats.stamp(&mut tracks);
         if self.settings.tracks_sort != SortOrder::default() {
             library::sort_tracks(&mut tracks, self.settings.tracks_sort);
         }
@@ -264,19 +245,13 @@ impl App {
         self.sort_current_list(sort_from_ui(choice));
     }
 
-    /// Запускает слежение заново по настройкам. Изменения в папке - новый скан.
+    /// Запускает слежение за папкой с музыкой заново. Изменения в папке - новый скан.
     pub(crate) fn restart_watcher(&mut self) {
         self.watcher = None;
         let Some(dir) = &self.settings.music_dir else {
             return;
         };
-        if !self.settings.watch_music_dir {
-            return;
-        }
-        // Автобэкап в папке с музыкой - не повод пересканировать библиотеку (если это не сама
-        // папка с музыкой: тогда слежение не видело бы ничего).
-        let ignore = self.settings.sync_dir.clone().filter(|sync| sync != dir);
-        match FolderWatcher::start(dir, watch::DEBOUNCE, ignore, || in_main_thread(App::rescan)) {
+        match FolderWatcher::start(dir, watch::DEBOUNCE, || in_main_thread(App::rescan)) {
             Ok(watcher) => self.watcher = Some(watcher),
             Err(err) => {
                 let error = tr(format!("Слежение не запущено: {err}"), format!("Watching did not start: {err}"));
@@ -285,13 +260,14 @@ impl App {
         }
     }
 
-    /// Играющий трек (номер в `tracks`) и его строка в списке; найденные без него - никакая.
+    /// Играющий трек (номер в `tracks`) и его строка в списке (под строками папок); в списке его
+    /// нет - никакая.
     pub fn set_current(&mut self, index: Option<usize>) {
         self.current = index.filter(|&index| index < self.tracks.len());
         let shown = self
             .current
             .and_then(|current| self.view.iter().position(|&index| index == current))
-            .and_then(|row| i32::try_from(row).ok())
+            .and_then(|pos| i32::try_from(pos + self.folder_rows.len()).ok())
             .unwrap_or(-1);
         self.ui.set_current_index(shown);
     }

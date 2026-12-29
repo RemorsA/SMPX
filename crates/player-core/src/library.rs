@@ -53,9 +53,6 @@ pub struct Track {
     /// Номер трека в альбоме и номер диска из тегов.
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
-    /// Сколько раз трек прослушан и когда последний раз: ставит `stats::PlayStats::stamp`.
-    pub plays: u32,
-    pub last_played: Option<SystemTime>,
 }
 
 impl Track {
@@ -117,7 +114,7 @@ pub enum SortBy {
     Added,
     /// Номер трека: по альбому, в нём по номеру диска и трека.
     TrackNumber,
-    /// Свой порядок списка - у подборки (избранное, самые прослушиваемые...) и плейлиста.
+    /// Свой порядок списка - у плейлиста.
     /// Главный список его не предлагает.
     Natural,
 }

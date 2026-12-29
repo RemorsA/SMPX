@@ -144,7 +144,6 @@ impl CachedTrack {
             added: self.added.and_then(time_from_nanos),
             track_number: self.track_number,
             disc_number: self.disc_number,
-            ..Track::default()
         }
     }
 }

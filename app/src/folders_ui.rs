@@ -1,5 +1,4 @@
-//! Выбор папки или файла: «Выбрать…» папки с музыкой и папки автобэкапа, «Импорт» и
-//! «Экспорт» в настройках (`PickFor`). На Linux - окно системы (портал) в своём потоке, на
+//! Выбор папки или файла: «Выбрать…» папки с музыкой, «Импорт» и «Экспорт» в настройках (`PickFor`). На Linux - окно системы (портал) в своём потоке, на
 //! Android (`dialogs::OWN_FOLDER_PICKER`) - своё окно плеера `FolderPanel`: системное окно памяти
 //! Android на телефоне пользователя показывало пустые папки (29.12.2026), а доступ ко всем
 //! файлам у плеера есть: содержимое папок читается напрямую, в фоне. Верхний уровень - памяти
@@ -22,7 +21,6 @@ use crate::{FolderEntry, in_main_thread};
 pub enum PickFor {
     #[default]
     MusicDir,
-    SyncDir,
     /// Папку, куда экспортировать резервную копию.
     Export,
     /// Файл резервной копии для импорта.
@@ -33,7 +31,6 @@ impl PickFor {
     fn title(self) -> &'static str {
         match self {
             PickFor::MusicDir => tr("Папка с музыкой", "Music folder"),
-            PickFor::SyncDir => tr("Папка автобэкапа", "Auto backup folder"),
             PickFor::Export => tr("Куда экспортировать", "Export to"),
             PickFor::Import => tr("Файл резервной копии", "Backup file"),
         }
@@ -74,7 +71,7 @@ impl App {
         }
         // Окно системы блокирует: в своём потоке.
         self.set_picking(purpose, true);
-        let start = self.pick_start(purpose);
+        let start = self.pick_start();
         thread::spawn(move || {
             let title = purpose.title();
             let picked = match purpose {
@@ -92,42 +89,33 @@ impl App {
     fn set_picking(&self, purpose: PickFor, on: bool) {
         match purpose {
             PickFor::MusicDir => self.ui.set_picking_folder(on),
-            PickFor::SyncDir => self.ui.set_picking_sync_dir(on),
             PickFor::Export | PickFor::Import => self.ui.set_backup_busy(on),
         }
     }
 
-    /// Где открыть выбор: в папке с музыкой, а для резервной копии - в папке автобэкапа.
-    fn pick_start(&self, purpose: PickFor) -> Option<PathBuf> {
-        let music = self.settings.music_dir.clone();
-        match purpose {
-            PickFor::MusicDir => music,
-            _ => self.settings.sync_dir.clone().filter(|dir| dir.is_dir()).or(music),
-        }
+    /// Где открыть выбор: в папке с музыкой.
+    fn pick_start(&self) -> Option<PathBuf> {
+        self.settings.music_dir.clone()
     }
 
     /// Выбрано; `None` - закрыли, ничего не выбрав.
     pub(crate) fn picked(&mut self, purpose: PickFor, path: Option<PathBuf>) {
         match (purpose, path) {
             (PickFor::MusicDir, Some(dir)) => self.set_music_dir(&dir.to_string_lossy()),
-            (PickFor::SyncDir, Some(dir)) => self.set_sync_dir(&dir.to_string_lossy()),
-            // Включали автобэкап без папки или искали другую вместо папки с чужой копией:
-            // автобэкап остаётся выключенным.
-            (PickFor::SyncDir, None) => self.show_sync(),
             (PickFor::Export, Some(dir)) => self.export_backup(&dir),
             (PickFor::Import, Some(file)) => self.read_import(file),
             (_, None) => {}
         }
     }
 
-    /// Открыть своё окно в папке с музыкой (для резервной копии - в папке автобэкапа), если
-    /// она в одной из памятей, иначе в Music памяти телефона.
+    /// Открыть своё окно в папке с музыкой, если она в одной из памятей, иначе в Music памяти
+    /// телефона.
     pub fn open_folder_picker(&mut self, purpose: PickFor) {
         self.folders.purpose = purpose;
         self.folders.storage = dialogs::storage();
         self.folders.dir = None;
         self.folders.entries.clear();
-        let start = start_folder(&self.folders.storage, self.pick_start(purpose).as_deref());
+        let start = start_folder(&self.folders.storage, self.pick_start().as_deref());
         self.ui.set_folders_title(purpose.title().into());
         self.ui.set_folders_files(purpose == PickFor::Import);
         self.ui.set_folders_open(true);

@@ -1,12 +1,10 @@
-//! Резервная копия в одном файле `.toml`: всё, что плеер хранит, кроме самой музыки и закладок
-//! (они лежат рядом с треками). Настройки (в них порядок и видимость вкладок поиска, сортировка
-//! всей библиотеки, тема, звук, язык), история поиска со своей сортировкой
-//! каждого отобранного списка, избранное, плейлисты, счёт прослушиваний, даты добавления треков
-//! и место, где остановились, - содержимое их файлов как есть. После переустановки плеера
-//! достаточно восстановить копию: остальное на месте, пока музыка лежит по тем же путям.
+//! Резервная копия старого вида («Сохранить копию…» до 28.12.2026): «Импорт» её ещё читает.
+//! В ней содержимое файлов плеера как есть: настройки, история поиска со своей сортировкой
+//! каждого отобранного списка, плейлисты, даты добавления треков и место, где остановились.
+//! Новые копии (экспорт) - формат `sync`.
 //!
-//! Это копия старого вида («Сохранить копию…» до 28.12.2026): «Импорт» её ещё читает. Новые
-//! копии (экспорт и автобэкап) - формат `sync`.
+//! Избранное и счёт прослушиваний (`favorites`, `plays`) убраны 29.12.2026 вместе с подборками:
+//! в старых копиях эти части при чтении пропускаются.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -23,7 +21,6 @@ use crate::added::AddedLog;
 use crate::resume::Resume;
 use crate::search::SearchHistory;
 use crate::settings::Settings;
-use crate::stats::{Favorites, PlayStats};
 use crate::{playlists, store};
 
 /// Метка формата в начале файла: чужой `.toml` не примется за копию.
@@ -39,12 +36,7 @@ pub struct Backup {
     pub created: String,
     pub settings: Option<String>,
     pub search_history: Option<String>,
-    pub favorites: Option<String>,
-    /// Счёт прослушиваний (`plays.toml`): «Самые прослушиваемые», «Недавно воспроизводимые».
-    /// В копиях до 27.12.2026 его нет.
-    #[serde(default)]
-    pub plays: Option<String>,
-    /// Даты появления треков в библиотеке (`added.toml`): «Недавно добавленные», сортировка.
+    /// Даты появления треков в библиотеке (`added.toml`): сортировка «Дата добавления».
     #[serde(default)]
     pub added: Option<String>,
     /// Трек и место, где остановились (`resume.toml`).
@@ -60,8 +52,6 @@ pub struct Backup {
 pub struct Sources {
     pub settings: Option<PathBuf>,
     pub search_history: Option<PathBuf>,
-    pub favorites: Option<PathBuf>,
-    pub plays: Option<PathBuf>,
     pub added: Option<PathBuf>,
     pub resume: Option<PathBuf>,
     pub playlists: Option<PathBuf>,
@@ -73,8 +63,6 @@ impl Sources {
         Self {
             settings: Settings::default_path(),
             search_history: SearchHistory::default_path(),
-            favorites: Favorites::default_path(),
-            plays: PlayStats::default_path(),
             added: AddedLog::default_path(),
             resume: Resume::default_path(),
             playlists: playlists::default_dir(),
@@ -88,8 +76,6 @@ pub struct Restored {
     /// Настройки из копии (уже записаны в файл): их применяет окно.
     pub settings: Option<Settings>,
     pub search_history: bool,
-    pub favorites: bool,
-    pub plays: bool,
     pub added: bool,
     pub resume: bool,
     pub playlists: usize,
@@ -136,8 +122,6 @@ pub fn collect(sources: &Sources, now: SystemTime) -> io::Result<Backup> {
         created: localtime::local(now).iso(),
         settings: read_optional(sources.settings.as_deref())?,
         search_history: read_optional(sources.search_history.as_deref())?,
-        favorites: read_optional(sources.favorites.as_deref())?,
-        plays: read_optional(sources.plays.as_deref())?,
         added: read_optional(sources.added.as_deref())?,
         resume: read_optional(sources.resume.as_deref())?,
         playlists,
@@ -176,8 +160,6 @@ pub fn read(path: &Path) -> Result<Backup, BackupError> {
 fn check(backup: &Backup) -> Result<(), BackupError> {
     check_part::<Settings>(&backup.settings, tr("настройки", "settings"))?;
     check_part::<SearchHistory>(&backup.search_history, tr("история поиска", "search history"))?;
-    check_part::<Favorites>(&backup.favorites, tr("избранное", "favorites"))?;
-    check_part::<PlayStats>(&backup.plays, tr("счёт прослушиваний", "play counts"))?;
     check_part::<AddedLog>(&backup.added, tr("даты добавления", "dates added"))?;
     check_part::<Resume>(&backup.resume, tr("место в треке", "playback position"))?;
     if let Some(name) = backup.playlists.keys().find(|name| !playlist_name_ok(name)) {
@@ -206,8 +188,6 @@ pub fn restore(backup: &Backup, sources: &Sources) -> Result<Restored, BackupErr
     let mut restored = Restored {
         settings: None,
         search_history: restore_part(&backup.search_history, &sources.search_history)?,
-        favorites: restore_part(&backup.favorites, &sources.favorites)?,
-        plays: restore_part(&backup.plays, &sources.plays)?,
         added: restore_part(&backup.added, &sources.added)?,
         resume: restore_part(&backup.resume, &sources.resume)?,
         playlists: 0,
@@ -251,8 +231,6 @@ mod tests {
         Sources {
             settings: Some(dir.join("config/settings.toml")),
             search_history: Some(dir.join("data/search.toml")),
-            favorites: Some(dir.join("data/favorites.toml")),
-            plays: Some(dir.join("data/plays.toml")),
             added: Some(dir.join("data/added.toml")),
             resume: Some(dir.join("data/resume.toml")),
             playlists: Some(dir.join("data/playlists")),
@@ -274,9 +252,6 @@ mod tests {
         store::write_atomic(src.search_history.as_ref().unwrap(), "").unwrap();
         let lists = src.playlists.as_ref().unwrap();
         store::write_atomic(&playlists::path(lists, "Дорога"), "#EXTM3U\n/srv/music/a.mp3\n").unwrap();
-        let mut stats = PlayStats::default();
-        stats.record(Path::new("/srv/music/a.mp3"), at(SUNDAY_NOON));
-        stats.save(src.plays.as_ref().unwrap()).unwrap();
         let mut added = AddedLog::default();
         let mut tracks = [crate::library::Track { path: "/srv/music/a.mp3".into(), ..Default::default() }];
         added.stamp(&mut tracks, at(SUNDAY_NOON));
@@ -285,8 +260,7 @@ mod tests {
 
         let backup = collect(&src, at(SUNDAY_NOON)).unwrap();
         assert!(backup.settings.is_some());
-        assert_eq!(backup.favorites, None);
-        assert!(backup.plays.is_some() && backup.added.is_some() && backup.resume.is_some());
+        assert!(backup.added.is_some() && backup.resume.is_some());
         assert_eq!(backup.playlists.len(), 1);
 
         let file = from.path().join("copy.toml");
@@ -299,31 +273,30 @@ mod tests {
         let restored = restore(&read_back, &dst).unwrap();
         assert!(restored.settings.unwrap().shuffle);
         assert!(restored.search_history);
-        assert!(!restored.favorites);
-        assert!(restored.plays && restored.added && restored.resume);
+        assert!(restored.added && restored.resume);
         assert_eq!(restored.playlists, 1);
         assert_eq!(playlists::list(dst.playlists.as_ref().unwrap()).unwrap(), ["Дорога"]);
-        assert!(!dst.favorites.as_ref().unwrap().exists());
-        assert_eq!(PlayStats::load(dst.plays.as_ref().unwrap()).unwrap(), stats);
         assert_eq!(AddedLog::load(dst.added.as_ref().unwrap()).unwrap(), added);
         assert_eq!(Resume::load(dst.resume.as_ref().unwrap()).unwrap().position(), Duration::from_secs(42));
     }
 
     #[test]
     fn copies_without_new_parts_still_restore() {
-        // Копия до 27.12.2026: без прослушиваний, дат добавления и места в треке.
+        // Копия до 27.12.2026: без дат добавления и места в треке, но с избранным и счётом
+        // прослушиваний, которых больше нет, - они пропускаются.
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("old.toml");
-        fs::write(&path, format!("format = \"{FORMAT}\"\nversion = 1\ncreated = \"2026-12-27T12:00:00\"\nfavorites = \"\"\n")).unwrap();
+        let old = format!("format = \"{FORMAT}\"\nversion = 1\ncreated = \"2026-12-27T12:00:00\"\nfavorites = \"\"\nplays = \"x = [\"\nsearch_history = \"\"\n");
+        fs::write(&path, old).unwrap();
         let backup = read(&path).unwrap();
-        assert_eq!((backup.plays.as_ref(), backup.added.as_ref(), backup.resume.as_ref()), (None, None, None));
+        assert_eq!((backup.added.as_ref(), backup.resume.as_ref()), (None, None));
 
         let dst = sources(dir.path());
-        store::write_atomic(dst.plays.as_ref().unwrap(), "").unwrap();
+        store::write_atomic(dst.added.as_ref().unwrap(), "").unwrap();
         let restored = restore(&backup, &dst).unwrap();
-        assert!(restored.favorites && !restored.plays);
+        assert!(restored.search_history && !restored.added);
         // Чего нет в копии, то остаётся как было.
-        assert!(dst.plays.as_ref().unwrap().exists());
+        assert!(dst.added.as_ref().unwrap().exists());
     }
 
     #[test]

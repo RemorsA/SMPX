@@ -332,63 +332,23 @@ export component AccentSwitch inherits Rectangle {
     }
 }
 
-// Обложка: квадрат со скруглёнными углами или, при `spin`, круг-пластинка с отверстием
-// посередине, который медленно крутится, пока играет музыка (`playing`); на паузе замирает
-// там, где был. Без обложки - нота, она не крутится.
+// Обложка: квадрат со скруглёнными углами. Без обложки - нота.
 export component CoverArt inherits Rectangle {
     in property <image> cover;
     in property <bool> has-cover;
-    in property <bool> spin;
-    in property <bool> playing;
-    // Скругление углов квадрата.
+    // Скругление углов.
     in property <length> radius: 8px;
     in property <color> note-color: Theme.ink(#4a4a55);
-    // Цвет отверстия - цвет того, что под обложкой.
-    in property <color> hole-color: Theme.ink(#1a1a1f);
 
-    // Оборот за `period`, пока играет музыка; на паузе пластинка стоит там, где была.
-    // Угол считается от времени кадра (`animation-tick()`), а не шагами таймера: на мониторе
-    // с частотой выше 60 Гц шаги таймера видны рывками.
-    property <duration> period: 24s;
-    property <bool> turning: root.spin && root.playing && root.has-cover;
-    // Угол, на котором пластинка остановилась, и время кадра, с которого она снова крутится.
-    property <angle> rest: 0deg;
-    property <duration> started: 0ms;
-    property <angle> angle: root.turning ? root.turned(animation-tick()) : root.rest;
-
-    pure function turned(now: duration) -> angle {
-        return mod(root.rest / 1deg + 360 * ((now - root.started) / root.period), 360) * 1deg;
-    }
-
-    changed turning => {
-        if root.turning {
-            root.started = animation-tick();
-        } else {
-            root.rest = root.turned(animation-tick());
-        }
-    }
-
-    border-radius: root.spin ? self.width / 2 : root.radius;
+    border-radius: root.radius;
     clip: true;
     background: Theme.ink(#24242b);
 
-    animate border-radius { duration: Motion.morph; easing: ease-in-out; }
-
-    // Картинка крутится внутри неподвижной прямоугольной обрезки. Без неё круглая обрезка
-    // рисуется через слой размером с повёрнутую картинку: слой каждый кадр другого размера,
-    // его край выравнивается по пикселям, и вся обложка трясётся на полпикселя.
-    if root.has-cover: Rectangle {
+    if root.has-cover: Image {
         width: parent.width;
         height: parent.height;
-        clip: true;
-
-        Image {
-            width: parent.width;
-            height: parent.height;
-            source: root.cover;
-            image-fit: ImageFit.cover;
-            transform-rotation: root.spin ? root.angle : 0deg;
-        }
+        source: root.cover;
+        image-fit: ImageFit.cover;
     }
 
     if !root.has-cover: Path {
@@ -398,26 +358,6 @@ export component CoverArt inherits Rectangle {
         viewbox-height: 24;
         commands: Icons.note;
         fill: root.note-color;
-    }
-
-    // Пластинка: тонкий обод и отверстие с ободком посередине.
-    if root.spin: Rectangle {
-        width: parent.width;
-        height: parent.height;
-        border-radius: self.width / 2;
-        border-width: 1px;
-        border-color: Theme.ink(#00000040);
-    }
-
-    if root.spin && root.has-cover: Rectangle {
-        width: max(6px, parent.width * 0.13);
-        height: self.width;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        border-radius: self.width / 2;
-        background: root.hole-color;
-        border-width: max(1px, parent.width * 0.012);
-        border-color: Theme.ink(#ffffff38);
     }
 }
 

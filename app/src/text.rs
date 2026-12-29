@@ -22,12 +22,6 @@ pub fn queries_label(count: usize) -> String {
     counted(count, ["запрос", "запроса", "запросов"], ["query", "queries"])
 }
 
-/// «1 раз», «3 раза», «11 раз».
-pub fn times_label(count: u32) -> String {
-    let count = usize::try_from(count).unwrap_or(usize::MAX);
-    counted(count, ["раз", "раза", "раз"], ["time", "times"])
-}
-
 /// Число со словом на языке интерфейса.
 fn counted(count: usize, ru: [&'static str; 3], [one, many]: [&'static str; 2]) -> String {
     let word = tr(plural(count, ru), if count == 1 { one } else { many });
@@ -151,12 +145,12 @@ mod tests {
     }
 
     #[test]
-    fn times_agree_with_the_number() {
-        assert_eq!(times_label(1), "1 раз");
-        assert_eq!(times_label(3), "3 раза");
-        assert_eq!(times_label(5), "5 раз");
-        assert_eq!(times_label(12), "12 раз");
-        assert_eq!(times_label(22), "22 раза");
+    fn words_agree_with_the_number() {
+        assert_eq!(tracks_label(1), "1 трек");
+        assert_eq!(tracks_label(3), "3 трека");
+        assert_eq!(tracks_label(5), "5 треков");
+        assert_eq!(tracks_label(12), "12 треков");
+        assert_eq!(tracks_label(22), "22 трека");
         assert_eq!(queries_label(1), "1 запрос");
         assert_eq!(queries_label(4), "4 запроса");
         assert_eq!(queries_label(11), "11 запросов");

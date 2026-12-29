@@ -1,10 +1,12 @@
 //! Список треков для окна. Строки строятся, когда окно их запрашивает, то есть только видимые:
 //! мини-обложка читается в фоне при первом показе строки и держится в небольшом кэше.
+//! Над треками могут стоять строки папок (просмотр по папкам, `player_core::browse`).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+use player_core::browse::Folder;
 use player_core::cover::Cover;
 use player_core::library::Track;
 use player_core::thumbs::{ThumbKey, ThumbLoader};
@@ -21,7 +23,8 @@ const WORKERS: usize = 2;
 
 struct Row {
     data: TrackRow,
-    key: ThumbKey,
+    /// Обложка трека; у строки папки - `None`.
+    key: Option<ThumbKey>,
 }
 
 impl Row {
@@ -33,10 +36,23 @@ impl Row {
                 duration: track.duration.map(|d| text::clock(d.as_secs())).unwrap_or_default().into(),
                 ..TrackRow::default()
             },
-            key: ThumbKey {
+            key: Some(ThumbKey {
                 path: track.path.clone(),
                 modified: track.modified,
+            }),
+        }
+    }
+
+    /// Строка папки: имя и сколько в ней треков.
+    fn folder(folder: &Folder) -> Self {
+        Self {
+            data: TrackRow {
+                title: folder.name.as_str().into(),
+                artist: text::tracks_label(folder.count).into(),
+                folder: true,
+                ..TrackRow::default()
             },
+            key: None,
         }
     }
 }
@@ -101,9 +117,9 @@ impl TrackModel {
         }
     }
 
-    /// Новый список. Уже прочитанные обложки остаются в кэше.
-    pub fn set_tracks<'a>(&self, tracks: impl IntoIterator<Item = &'a Track>) {
-        *self.rows.borrow_mut() = tracks.into_iter().map(Row::new).collect();
+    /// Новый список: папки, под ними треки. Уже прочитанные обложки остаются в кэше.
+    pub fn set_tracks<'a>(&self, folders: &[Folder], tracks: impl IntoIterator<Item = &'a Track>) {
+        *self.rows.borrow_mut() = folders.iter().map(Row::folder).chain(tracks.into_iter().map(Row::new)).collect();
         self.notify.reset();
     }
 
@@ -111,7 +127,10 @@ impl TrackModel {
     pub fn set_selected(&self, selected: &HashSet<PathBuf>) {
         let mut changed = Vec::new();
         for (index, row) in self.rows.borrow_mut().iter_mut().enumerate() {
-            let mark = selected.contains(&row.key.path);
+            let Some(key) = &row.key else {
+                continue;
+            };
+            let mark = selected.contains(&key.path);
             if row.data.selected != mark {
                 row.data.selected = mark;
                 changed.push(index);
@@ -149,7 +168,7 @@ impl TrackModel {
             thumbs.pending.remove(&key);
             thumbs.insert(key.clone(), image);
         }
-        let row = self.rows.borrow().iter().position(|row| row.key == key);
+        let row = self.rows.borrow().iter().position(|row| row.key.as_ref() == Some(&key));
         if let Some(row) = row {
             self.notify.row_changed(row);
         }
@@ -173,17 +192,20 @@ impl Model for TrackModel {
         let rows = self.rows.borrow();
         let source = rows.get(row)?;
         let mut data = source.data.clone();
+        let Some(key) = &source.key else {
+            return Some(data);
+        };
 
         let mut thumbs = self.thumbs.borrow_mut();
-        match thumbs.get(&source.key) {
+        match thumbs.get(key) {
             Some(Some(image)) => {
                 data.cover = image;
                 data.has_cover = true;
             }
             Some(None) => {}
             None => {
-                if thumbs.pending.insert(source.key.clone()) {
-                    let dropped = self.loader.request(source.key.clone(), self.thumb_side());
+                if thumbs.pending.insert(key.clone()) {
+                    let dropped = self.loader.request(key.clone(), self.thumb_side());
                     // Выпавший из очереди запрос можно будет сделать снова, когда строку покажут.
                     if let Some(dropped) = dropped {
                         thumbs.pending.remove(&dropped);

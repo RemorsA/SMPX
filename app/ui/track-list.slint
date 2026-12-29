@@ -12,6 +12,9 @@ export struct TrackRow {
     has-cover: bool,
     // Отмечен в режиме выбора.
     selected: bool,
+    // Строка папки (просмотр по папкам): `title` - имя, `artist` - сколько в ней треков. Стоят
+    // над треками; щелчок входит в папку, меню и отметки у неё нет.
+    folder: bool,
 }
 
 // Кнопка «⋯» справа на карточке: открывает меню трека.
@@ -67,7 +70,8 @@ export component MoreButton inherits Rectangle {
 // Карточка трека: мини-обложка, название с исполнителем, длительность и кнопка «⋯».
 // Строка списка выше карточки на отступ между карточками.
 // Левый щелчок включает трек (в режиме выбора, с Ctrl или Shift - отмечает), правый щелчок
-// и «⋯» открывают меню трека.
+// и «⋯» открывают меню трека. Карточка папки - значок папки, имя и число треков; щелчок -
+// `clicked` без клавиш, меню нет.
 component TrackItem inherits Rectangle {
     in property <TrackRow> track;
     in property <bool> current;
@@ -102,7 +106,7 @@ component TrackItem inherits Rectangle {
     // Список начали листать - касание у карточки отбирается, таймер стоит.
     Timer {
         interval: 500ms;
-        running: Theme.touch && area.pressed && !root.long-pressed;
+        running: Theme.touch && area.pressed && !root.long-pressed && !root.track.folder;
         triggered => {
             root.long-pressed = true;
             root.swallow-click = true;
@@ -126,7 +130,7 @@ component TrackItem inherits Rectangle {
                 root.long-pressed = false;
                 root.swallow-click = Theme.touch && animation-tick() - root.list-moved-at < 150ms;
             }
-            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down && !root.track.folder {
                 root.open-menu();
             }
         }
@@ -164,8 +168,8 @@ component TrackItem inherits Rectangle {
             padding: 8px;
             spacing: 12px;
 
-            // Режим выбора: кружок, у отмеченного - залитый с галочкой.
-            if root.selecting: VerticalLayout {
+            // Режим выбора: кружок, у отмеченного - залитый с галочкой. У папки кружка нет.
+            if root.selecting && !root.track.folder: VerticalLayout {
                 alignment: center;
                 padding-left: 4px;
 
@@ -200,7 +204,14 @@ component TrackItem inherits Rectangle {
                     image-fit: ImageFit.cover;
                 }
 
-                if !root.track.has-cover: Path {
+                if root.track.folder: LineIcon {
+                    width: 24px;
+                    height: 24px;
+                    icon: LineIcons.folder;
+                    color: Theme.ink(#8a8a94);
+                }
+
+                if !root.track.has-cover && !root.track.folder: Path {
                     width: 18px;
                     height: 18px;
                     viewbox-width: 24;
@@ -230,7 +241,7 @@ component TrackItem inherits Rectangle {
                 }
             }
 
-            Text {
+            if !root.track.folder: Text {
                 horizontal-stretch: 0;
                 min-width: 44px;
                 text: root.track.duration;
@@ -244,6 +255,8 @@ component TrackItem inherits Rectangle {
                 alignment: center;
 
                 more := MoreButton {
+                    // У папки меню нет; место остаётся, число треков стоит как у треков.
+                    visible: !root.track.folder;
                     clicked => {
                         root.open-menu();
                     }
@@ -270,10 +283,11 @@ export component TrackList inherits Rectangle {
     // Щелчок в режиме выбора или с Ctrl / Shift: отметить строку (Shift - от прошлой отмеченной).
     callback select-track(int, bool);
     callback open-menu(int);
-    // Растёт при каждом новом отборе: список прокручивается к строке `scroll-row`, а при -1 -
-    // на `scroll-offset` от начала (сколько влезет).
+    // Щелчок по строке папки: войти в неё (и в режиме выбора).
+    callback open-folder(int);
+    // Растёт при каждом новом отборе: список прокручивается на `scroll-offset` от начала
+    // (сколько влезет).
     in property <int> generation;
-    in property <int> scroll-row: -1;
     in property <length> scroll-offset;
     // Докуда прокручен список: окно отдаёт это в Rust.
     out property <length> scrolled: -list.content-y;
@@ -343,13 +357,7 @@ export component TrackList inherits Rectangle {
         if root.tracks.length == 0 {
             return;
         }
-        if root.scroll-row < 0 {
-            list.content-y = -max(0px, min(root.scroll-offset, root.tracks.length * root.row-height - list.visible-height));
-            return;
-        }
-        // Строка - посередине видимой части, насколько позволяют края списка.
-        list.content-y = -max(0px, min(root.scroll-row * root.row-height - (list.visible-height - root.row-height) / 2,
-            root.tracks.length * root.row-height - list.visible-height));
+        list.content-y = -max(0px, min(root.scroll-offset, root.tracks.length * root.row-height - list.visible-height));
     }
 
     // Фон - цвет обложки, сверху ярче, книзу сходит почти на нет. Светлый акцент - бледнее.
@@ -393,7 +401,9 @@ export component TrackList inherits Rectangle {
                 clicked(ctrl, shift) => {
                     root.cursor = index;
                     root.show-cursor = false;
-                    if root.selecting || ctrl || shift {
+                    if track.folder {
+                        root.open-folder(index);
+                    } else if root.selecting || ctrl || shift {
                         root.select-track(index, shift);
                     } else {
                         root.play-track(index);

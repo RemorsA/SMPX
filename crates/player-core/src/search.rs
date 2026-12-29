@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::library::{SortBy, SortOrder, Track};
 use crate::store;
@@ -34,16 +34,6 @@ pub enum Field {
     Year,
 }
 
-/// Подборка по статистике плеера: вкладки окна поиска.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Collection {
-    Favorites,
-    MostPlayed,
-    RecentlyAdded,
-    RecentlyPlayed,
-}
-
 /// Что ищется.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "StoredQuery", into = "QueryRecord")]
@@ -53,25 +43,23 @@ pub enum Query {
     /// Значение поля целиком: каталог, ссылка. У исполнителя - любой из нескольких
     /// («Anacondaz feat. RAM» находится и по «RAM»).
     Field(Field, String),
-    /// Подборка: избранное, самые прослушиваемые... Отбирает приложение, не `SearchIndex`.
-    Collection(Collection),
     /// Плейлист по имени. Отбирает приложение, не `SearchIndex`.
     Playlist(String),
-    /// Плейлист-папка: треки в этой папке первого уровня внутри папки с музыкой
-    /// (`folder_lists`). Отбирает приложение, не `SearchIndex`.
+    /// Уровень просмотра по папкам (`browse`): путь от папки с музыкой, части через `/`.
+    /// Это не поиск: в историю и в свою сортировку не идёт, порядок - как у всей библиотеки.
+    /// Отбирает приложение, не `SearchIndex`.
     Folder(String),
 }
 
 impl Query {
-    /// Текст запроса, как он стоит в поле поиска; у подборки пусто, у плейлиста и папки - имя.
+    /// Текст запроса, как он стоит в поле поиска; у плейлиста - имя, у папки - путь.
     pub fn text(&self) -> &str {
         match self {
             Self::Text(text) | Self::Field(_, text) | Self::Playlist(text) | Self::Folder(text) => text,
-            Self::Collection(_) => "",
         }
     }
 
-    /// Поле отбора; `None` - поиск по тексту, подборка или плейлист.
+    /// Поле отбора; `None` - поиск по тексту, плейлист или папка.
     pub fn field(&self) -> Option<Field> {
         match self {
             Self::Field(field, _) => Some(*field),
@@ -81,18 +69,15 @@ impl Query {
 
     /// Пустой текстовый запрос - не запрос: в историю не идёт.
     pub fn is_empty(&self) -> bool {
-        match self {
-            Self::Text(text) | Self::Field(_, text) | Self::Playlist(text) | Self::Folder(text) => text.trim().is_empty(),
-            Self::Collection(_) => false,
-        }
+        self.text().trim().is_empty()
     }
 
-    /// Порядок списка по этому запросу, пока его не меняли: у поиска - по названию, у подборки
-    /// плейлиста и папки - их собственный.
+    /// Порядок списка по этому запросу, пока его не меняли: у поиска - по названию, у плейлиста
+    /// и папки - их собственный.
     pub fn default_sort(&self) -> SortOrder {
         let by = match self {
             Self::Text(_) | Self::Field(..) => SortBy::Title,
-            Self::Collection(_) | Self::Playlist(_) | Self::Folder(_) => SortBy::Natural,
+            Self::Playlist(_) | Self::Folder(_) => SortBy::Natural,
         };
         SortOrder { by, descending: false }
     }
@@ -102,24 +87,23 @@ impl Query {
         match (self, other) {
             (Self::Text(a), Self::Text(b)) => normalize(a) == normalize(b),
             (Self::Field(f, a), Self::Field(g, b)) => f == g && normalize(a) == normalize(b),
-            (Self::Collection(a), Self::Collection(b)) => a == b,
             (Self::Playlist(a), Self::Playlist(b)) | (Self::Folder(a), Self::Folder(b)) => a == b,
             _ => false,
         }
     }
 }
 
-/// Запрос в файле истории: `text` и, у отбора по полю, `field`; у подборки - `collection`,
-/// у плейлиста - `playlist`, у плейлиста-папки - `folder`.
+/// Запрос в файле истории: `text` и, у отбора по полю, `field`; у плейлиста - `playlist`.
+/// Записи прежних версий с `collection` (подборки) и `folder` (плейлисты по папкам, до
+/// 29.12.2026) читаются пустым запросом и при загрузке отбрасываются (`known_queries`).
+/// Папку история не хранит: `folder` только пишется - на случай, если папка туда попадёт.
 #[derive(Serialize, Deserialize)]
 struct QueryRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     field: Option<Field>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    collection: Option<Collection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     playlist: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", skip_deserializing)]
     folder: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     text: String,
@@ -138,8 +122,6 @@ impl From<StoredQuery> for Query {
         match stored {
             StoredQuery::Plain(text) => Self::Text(text),
             StoredQuery::Record(QueryRecord { playlist: Some(name), .. }) => Self::Playlist(name),
-            StoredQuery::Record(QueryRecord { folder: Some(name), .. }) => Self::Folder(name),
-            StoredQuery::Record(QueryRecord { collection: Some(kind), .. }) => Self::Collection(kind),
             StoredQuery::Record(QueryRecord { field: Some(field), text, .. }) => Self::Field(field, text),
             StoredQuery::Record(QueryRecord { text, .. }) => Self::Text(text),
         }
@@ -148,11 +130,10 @@ impl From<StoredQuery> for Query {
 
 impl From<Query> for QueryRecord {
     fn from(query: Query) -> Self {
-        let empty = Self { field: None, collection: None, playlist: None, folder: None, text: String::new() };
+        let empty = Self { field: None, playlist: None, folder: None, text: String::new() };
         match query {
             Query::Text(text) => Self { text, ..empty },
             Query::Field(field, text) => Self { field: Some(field), text, ..empty },
-            Query::Collection(kind) => Self { collection: Some(kind), ..empty },
             Query::Playlist(name) => Self { playlist: Some(name), ..empty },
             Query::Folder(name) => Self { folder: Some(name), ..empty },
         }
@@ -320,7 +301,7 @@ impl SearchIndex {
                     Field::Year => entry.year == value,
                 })
             }
-            Query::Collection(_) | Query::Playlist(_) | Query::Folder(_) => return Vec::new(),
+            Query::Playlist(_) | Query::Folder(_) => return Vec::new(),
         };
         self.entries
             .iter()
@@ -385,14 +366,30 @@ pub fn catalog(tracks: &[Track], field: Field) -> Vec<CatalogEntry> {
     entries
 }
 
-/// Запросы, по которым искали: текст по Enter, выбор в каталоге, ссылки, подборки и плейлисты.
-/// Последний сверху. Рядом - сортировка каждого списка, если её меняли.
+/// Запросы, по которым искали: текст по Enter, выбор в каталоге, ссылки и плейлисты.
+/// Последний сверху. Рядом - сортировка каждого списка, если её меняли. Уровни папок сюда не
+/// попадают (`push`, `set_sort`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchHistory {
+    #[serde(deserialize_with = "known_queries")]
     pub queries: Vec<Query>,
     /// Свой порядок отфильтрованных списков; последний изменённый сверху.
+    #[serde(deserialize_with = "known_sorts")]
     pub sorts: Vec<ListSort>,
+}
+
+/// Запросы из файла без пустых: так читаются записи убранных видов (подборки, папки).
+fn known_queries<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Query>, D::Error> {
+    let mut queries = Vec::<Query>::deserialize(deserializer)?;
+    queries.retain(|query| !query.is_empty());
+    Ok(queries)
+}
+
+fn known_sorts<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<ListSort>, D::Error> {
+    let mut sorts = Vec::<ListSort>::deserialize(deserializer)?;
+    sorts.retain(|saved| !saved.query.is_empty());
+    Ok(sorts)
 }
 
 /// Порядок списка, отобранного запросом.
@@ -426,9 +423,9 @@ impl SearchHistory {
             .map_or_else(|| query.default_sort(), |saved| saved.sort)
     }
 
-    /// Запомнить порядок списка. `true` - что-то поменялось.
+    /// Запомнить порядок списка. `true` - что-то поменялось. У папки своего порядка нет.
     pub fn set_sort(&mut self, query: &Query, sort: SortOrder) -> bool {
-        if self.sort_for(query) == sort && self.sorts.first().is_some_and(|saved| saved.query.same_as(query)) {
+        if matches!(query, Query::Folder(_)) || self.sort_for(query) == sort && self.sorts.first().is_some_and(|saved| saved.query.same_as(query)) {
             return false;
         }
         self.sorts.retain(|saved| !saved.query.same_as(query));
@@ -447,9 +444,9 @@ impl SearchHistory {
     }
 
     /// Запрос наверх истории. Такой уже был (без учёта регистра) - переезжает наверх.
-    /// `true` - история изменилась.
+    /// Папка - не запрос: не идёт. `true` - история изменилась.
     pub fn push(&mut self, query: &Query) -> bool {
-        if query.is_empty() || self.queries.first() == Some(query) {
+        if query.is_empty() || matches!(query, Query::Folder(_)) || self.queries.first() == Some(query) {
             return false;
         }
         self.queries.retain(|old| !old.same_as(query));
@@ -670,14 +667,26 @@ mod tests {
         history.push(&text("Ёлка"));
         history.push(&Query::Field(Field::Year, "2004".to_owned()));
         history.push(&text("moby hotel"));
-        history.push(&Query::Collection(Collection::MostPlayed));
         history.push(&Query::Playlist("Дорога".to_owned()));
-        history.push(&Query::Folder("Rock".to_owned()));
         history.set_sort(&text("MOBY hotel"), SortOrder { by: SortBy::Duration, descending: true });
 
         history.save(&path).unwrap();
         assert_eq!(SearchHistory::load(&path).unwrap(), history);
         assert_eq!(SearchHistory::load(&dir.path().join("none.toml")).unwrap(), SearchHistory::default());
+    }
+
+    /// Подборки и плейлисты-папки прежних версий из истории пропадают, остальное на месте.
+    #[test]
+    fn history_drops_removed_kinds() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("search.toml");
+        let old = "[[queries]]\ncollection = \"favorites\"\n\n[[queries]]\ntext = \"ram\"\n\n[[queries]]\nfolder = \"Rock\"\n\n\
+            [[sorts]]\nquery = { collection = \"most_played\" }\nsort = { by = \"duration\", descending = false }\n\n\
+            [[sorts]]\nquery = { folder = \"Rock\" }\nsort = { by = \"title\", descending = true }\n";
+        fs::write(&path, old).unwrap();
+        let history = SearchHistory::load(&path).unwrap();
+        assert_eq!(history.queries, vec![text("ram")]);
+        assert!(history.sorts.is_empty());
     }
 
     #[test]
@@ -693,9 +702,9 @@ mod tests {
     fn each_list_keeps_its_own_sort() {
         let mut history = SearchHistory::default();
         let moby = Query::Field(Field::Artist, "Moby".to_owned());
-        let favorites = Query::Collection(Collection::Favorites);
+        let road = Query::Playlist("Дорога".to_owned());
         assert_eq!(history.sort_for(&moby), SortOrder { by: SortBy::Title, descending: false });
-        assert_eq!(history.sort_for(&favorites), SortOrder { by: SortBy::Natural, descending: false });
+        assert_eq!(history.sort_for(&road), SortOrder { by: SortBy::Natural, descending: false });
 
         let by_album = SortOrder { by: SortBy::Album, descending: true };
         assert!(history.set_sort(&moby, by_album));
@@ -706,17 +715,22 @@ mod tests {
     }
 
     #[test]
-    fn collections_and_playlists_go_to_history() {
+    fn playlists_go_to_history_and_folders_do_not() {
         let mut history = SearchHistory::default();
-        assert!(history.push(&Query::Collection(Collection::Favorites)));
+        assert!(history.push(&text("ram")));
         assert!(history.push(&Query::Playlist("Бег".to_owned())));
         assert!(!history.push(&Query::Playlist(" ".to_owned())));
-        assert!(history.push(&Query::Collection(Collection::Favorites)));
+        assert!(history.push(&text("ram")));
         assert_eq!(history.queries.len(), 2);
+
+        let rock = Query::Folder("Rock".to_owned());
+        assert!(!history.push(&rock));
+        assert!(!history.set_sort(&rock, SortOrder { by: SortBy::Duration, descending: true }));
+        assert!(history.sorts.is_empty());
+        assert!(SearchIndex::new(&library()).find(&rock).is_empty());
 
         assert!(history.forget_playlist("Бег"));
         assert!(!history.forget_playlist("Бег"));
-        assert_eq!(history.queries, vec![Query::Collection(Collection::Favorites)]);
-        assert!(SearchIndex::new(&library()).find(&Query::Collection(Collection::Favorites)).is_empty());
+        assert_eq!(history.queries, vec![text("ram")]);
     }
 }

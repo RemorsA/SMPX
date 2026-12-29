@@ -11,7 +11,7 @@ import { Theme } from "theme.slint";
 export enum CatalogKind { artist, album, genre, year }
 
 // Пункт меню трека. Порядок и подписи - в `TrackMenuPanel`.
-export enum TrackAction { info, bookmarks, favorite, add-to-playlist, remove-from-playlist, select, delete }
+export enum TrackAction { info, bookmarks, add-to-playlist, remove-from-playlist, select, delete }
 
 // Плейлист в списке: название и сколько в нём треков.
 export struct PlaylistRow {
@@ -19,8 +19,6 @@ export struct PlaylistRow {
     count: string,
     // В окне «Добавить в плейлист»: добавляемые треки уже есть в этом плейлисте.
     contains: bool,
-    // Плейлист-папка внутри папки с музыкой: значок папки, удалить нельзя.
-    folder: bool,
 }
 
 // Шапка окна: заголовок, под ним серая строка, справа крестик.
@@ -59,13 +57,11 @@ export component DialogHeader inherits HorizontalLayout {
     }
 }
 
-// Строка меню: значок и подпись. `danger` - красная (удаление), `active` - значок цвета акцента.
+// Строка меню: значок и подпись. `danger` - красная (удаление).
 component MenuRow inherits Rectangle {
     in property <string> text;
     in property <string> icon;
     in property <bool> danger;
-    in property <bool> active;
-    in property <color> accent: #ffffff;
     // Строка под клавишами ↑/↓.
     in property <bool> cursor;
     callback clicked();
@@ -86,7 +82,7 @@ component MenuRow inherits Rectangle {
 
             LineIcon {
                 icon: root.icon;
-                color: root.danger ? Theme.ink(#ff8a8a) : root.active ? root.accent.mix(Theme.ink(#ffffff), 0.6) : area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#b4b4bc);
+                color: root.danger ? Theme.ink(#ff8a8a) : area.has-hover ? Theme.ink(#f0f0f4) : Theme.ink(#b4b4bc);
             }
         }
 
@@ -115,18 +111,16 @@ export component TrackMenuPanel inherits DialogOverlay {
     in property <string> artist;
     in property <[LinkPart]> artist-parts;
     in property <string> album;
-    in property <bool> favorite;
     // Список - плейлист: есть пункт «Убрать из плейлиста».
     in property <bool> in-playlist;
-    in property <color> accent: #ffffff;
     callback action(TrackAction);
     callback link(CatalogKind, string);
 
     // Пункты по порядку - для клавиш ↑/↓ и Enter; рамка видна после первого нажатия.
     property <[TrackAction]> actions: root.in-playlist
-        ? [TrackAction.info, TrackAction.bookmarks, TrackAction.favorite, TrackAction.add-to-playlist,
+        ? [TrackAction.info, TrackAction.bookmarks, TrackAction.add-to-playlist,
             TrackAction.remove-from-playlist, TrackAction.select, TrackAction.delete]
-        : [TrackAction.info, TrackAction.bookmarks, TrackAction.favorite, TrackAction.add-to-playlist,
+        : [TrackAction.info, TrackAction.bookmarks, TrackAction.add-to-playlist,
             TrackAction.select, TrackAction.delete];
     property <int> cursor: -1;
 
@@ -233,17 +227,6 @@ export component TrackMenuPanel inherits DialogOverlay {
                     cursor: root.at-cursor(TrackAction.bookmarks);
                     clicked => {
                         root.action(TrackAction.bookmarks);
-                    }
-                }
-
-                MenuRow {
-                    text: root.favorite ? @tr("Убрать из избранного") : @tr("В избранное");
-                    icon: LineIcons.heart;
-                    active: root.favorite;
-                    accent: root.accent;
-                    cursor: root.at-cursor(TrackAction.favorite);
-                    clicked => {
-                        root.action(TrackAction.favorite);
                     }
                 }
 
@@ -392,19 +375,19 @@ export component SegmentButton inherits Rectangle {
     }
 }
 
-// Окно «Сортировка» для открытого списка: у каждого списка (все треки, поиск, подборка,
+// Окно «Сортировка» для открытого списка: у каждого списка (все треки, поиск, папка,
 // плейлист) - своя. Выбор применяется сразу, окно остаётся открытым.
 export component SortPanel inherits DialogOverlay {
     in property <SortChoice> choice;
     // Какой список: «Все треки», «Поиск: ...», «Плейлист: ...».
     in property <string> subtitle;
-    // Есть ли у списка собственный порядок (подборка, плейлист): первая строка.
+    // Есть ли у списка собственный порядок (плейлист): первая строка.
     in property <bool> has-natural;
     in property <color> accent: #ffffff;
     callback picked(SortChoice);
 
     property <[SortBy]> options: [SortBy.artist, SortBy.title, SortBy.album, SortBy.track-number, SortBy.duration, SortBy.added];
-    // Клавиши: ↑/↓ - рамка по строкам (первая - «Как в подборке», если есть), Enter - выбрать,
+    // Клавиши: ↑/↓ - рамка по строкам (первая - «Как в плейлисте», если есть), Enter - выбрать,
     // ←/→ - по возрастанию / по убыванию. Рамка видна после первого нажатия.
     property <int> natural-rows: root.has-natural ? 1 : 0;
     property <int> rows: root.options.length + root.natural-rows;
@@ -509,15 +492,12 @@ export component SortPanel inherits DialogOverlay {
     }
 }
 
-// Подтверждение: что произойдёт, вторая кнопка (обычно «Отмена») и красная кнопка.
+// Подтверждение: что произойдёт, «Отмена» и красная кнопка.
 export component ConfirmPanel inherits DialogOverlay {
     in property <string> title;
     in property <string> message;
     in property <string> confirm-text: @tr("Удалить");
-    // Вторая кнопка: окно закрывается и зовёт `declined` (у «Отмены» он ничего не делает).
-    in property <string> cancel-text: @tr("Отмена");
     callback confirm();
-    callback declined();
 
     // Enter - красная кнопка: удаление уходит в корзину, его можно вернуть.
     key(event) => {
@@ -555,10 +535,9 @@ export component ConfirmPanel inherits DialogOverlay {
                 spacing: 8px;
 
                 TextButton {
-                    text: root.cancel-text;
+                    text: @tr("Отмена");
                     clicked => {
                         root.close();
-                        root.declined();
                     }
                 }
 
@@ -633,7 +612,7 @@ export struct FolderEntry {
 // папку» - показанная; при выборе файла (`files`) - ещё файлы, щелчок по файлу выбирает его.
 // Строки читает Rust (`folders_ui.rs`); верхний уровень - памяти (телефон, карты), если их несколько.
 export component FolderPanel inherits DialogOverlay {
-    // «Папка с музыкой», «Папка автобэкапа», «Куда экспортировать», «Файл резервной копии».
+    // «Папка с музыкой», «Куда экспортировать», «Файл резервной копии».
     in property <string> title;
     // «Память телефона / Music»; в списке памятей пусто.
     in property <string> place;

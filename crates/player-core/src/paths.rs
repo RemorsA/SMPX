@@ -31,7 +31,7 @@ pub fn config_dir() -> Option<PathBuf> {
     resolve(BASE.get().map(|base| &base.config), dirs::config_dir)
 }
 
-/// Папка данных: история, прослушивания, избранное, плейлисты, место, журнал дат.
+/// Папка данных: история, плейлисты, место, журнал дат, кэш библиотеки.
 pub fn data_dir() -> Option<PathBuf> {
     resolve(BASE.get().map(|base| &base.data), dirs::data_dir)
 }

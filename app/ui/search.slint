@@ -5,21 +5,14 @@ import { NewPlaylistRow, PlaylistRow } from "dialogs.slint";
 import { Theme } from "theme.slint";
 
 // Окно поиска: вкладка «История» - запросы (всё, по чему искали: текст по Enter, выбор
-// во «Вкладках», подборки, плейлисты, ссылки), «Вкладки» - каталог библиотеки: исполнители,
-// альбомы, жанры, годы; «Плейлисты» и подборки - избранное, самые прослушиваемые, недавно
-// добавленные и воспроизводимые. Текст в поле сужает любую вкладку. Заполняет Rust.
+// в «Каталоге», плейлисты, ссылки), «Каталог» - исполнители, альбомы, жанры, годы библиотеки,
+// «Плейлисты» - свои плейлисты. Текст в поле сужает любую вкладку. Заполняет Rust.
 
 import { CatalogKind } from "dialogs.slint";
 export { CatalogKind }
 
-// Вкладка окна поиска. «История» всегда первая, порядок остальных - в настройках.
-export enum SearchTabKind { history, catalog, playlists, favorites, most-played, recently-added, recently-played }
-
-// Вкладка в настройках: какая и показана ли в окне поиска.
-export struct SearchTabSetting {
-    kind: SearchTabKind,
-    shown: bool,
-}
+// Вкладка окна поиска, по порядку слева направо.
+export enum SearchTabKind { history, catalog, playlists }
 
 export global SearchTabs {
     public pure function label(kind: SearchTabKind) -> string {
@@ -27,30 +20,10 @@ export global SearchTabs {
             return @tr("История");
         }
         if kind == SearchTabKind.catalog {
-            return @tr("Вкладки");
+            return @tr("Каталог");
         }
-        if kind == SearchTabKind.playlists {
-            return @tr("Плейлисты");
-        }
-        if kind == SearchTabKind.favorites {
-            return @tr("Избранное");
-        }
-        if kind == SearchTabKind.most-played {
-            return @tr("Самые прослушиваемые");
-        }
-        if kind == SearchTabKind.recently-added {
-            return @tr("Недавно добавленные");
-        }
-        return @tr("Недавно воспроизводимые");
+        return @tr("Плейлисты");
     }
-}
-
-// Трек на вкладке подборки: название, исполнитель, справа - сколько раз слушали, когда
-// добавлен или когда играл.
-export struct TabTrack {
-    title: string,
-    artist: string,
-    detail: string,
 }
 
 // Запрос в истории: текст и область («Исполнитель»), если искали по полю; пусто - по тексту.
@@ -327,56 +300,6 @@ component CatalogItem inherits Rectangle {
     }
 }
 
-// Трек подборки.
-component TabTrackItem inherits Rectangle {
-    in property <TabTrack> entry;
-    callback clicked();
-
-    height: 52px;
-    border-radius: 8px;
-    background: area.has-hover ? Theme.ink(#26262d) : transparent;
-
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 12px;
-
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-
-            Text {
-                text: root.entry.title;
-                font-size: 14px * Theme.font-scale;
-                color: Theme.ink(#e6e6ea);
-                overflow: elide;
-            }
-
-            if root.entry.artist != "": Text {
-                text: root.entry.artist;
-                font-size: 12px * Theme.font-scale;
-                color: Theme.ink(#7a7a84);
-                overflow: elide;
-            }
-        }
-
-        Text {
-            text: root.entry.detail;
-            font-size: 12px * Theme.font-scale;
-            color: Theme.ink(#6e6e78);
-            vertical-alignment: center;
-        }
-    }
-
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
 // Плейлист на вкладке: название, число треков, крестик «удалить плейлист».
 component PlaylistItem inherits Rectangle {
     in property <PlaylistRow> entry;
@@ -405,7 +328,7 @@ component PlaylistItem inherits Rectangle {
             LineIcon {
                 width: 18px;
                 height: 18px;
-                icon: root.entry.folder ? LineIcons.folder : LineIcons.playlist-add;
+                icon: LineIcons.playlist-add;
                 color: Theme.ink(#6e6e78);
             }
         }
@@ -434,8 +357,6 @@ component PlaylistItem inherits Rectangle {
                 height: 28px;
                 border-radius: 6px;
                 background: remove-area.has-hover ? Theme.ink(#34343c) : transparent;
-                // У папки удаления нет; место кнопки остаётся, числа треков - в один столбец.
-                visible: !root.entry.folder;
 
                 LineIcon {
                     width: 16px;
@@ -610,7 +531,7 @@ component SearchInput inherits Rectangle {
 }
 
 // Окно поиска поверх главного, как настройки: шапка, под ней поле, ниже вкладки. Закрывается
-// крестиком, Esc или щелчком мимо. Enter ищет текст, выбор в истории, каталоге, подборке
+// крестиком, Esc или щелчком мимо. Enter ищет текст, выбор в истории, каталоге
 // или плейлистах - сразу тот запрос; окно закрывает Rust, когда запрос применён.
 export component SearchPanel inherits Rectangle {
     // Что набрано в поле: сужает вкладки, на «Истории» сверху строка «Найти «...»».
@@ -621,11 +542,9 @@ export component SearchPanel inherits Rectangle {
     // Поверх открыто подтверждение; закрылось - фокус снова в поле.
     in property <bool> covered;
     in property <[CatalogRow]> catalog;
-    in property <[TabTrack]> tab-tracks;
     in property <[PlaylistRow]> playlists;
-    // Открытая вкладка и порядок вкладок после «Истории».
+    // Открытая вкладка.
     in-out property <SearchTabKind> tab;
-    in property <[SearchTabKind]> tabs;
     in-out property <CatalogKind> kind;
     // Новый плейлист на вкладке «Плейлисты».
     in-out property <bool> new-playlist-open;
@@ -642,7 +561,6 @@ export component SearchPanel inherits Rectangle {
     callback pick-catalog(CatalogKind, string);
     callback kind-changed(CatalogKind);
     callback tab-changed(SearchTabKind);
-    callback pick-tab-track(int);
     callback open-playlist(int);
     callback delete-playlist(int);
     callback create-playlist(string);
@@ -658,8 +576,7 @@ export component SearchPanel inherits Rectangle {
     property <length> clear-room: root.show-clear ? 36px + 2 * 16px : 0px;
     property <int> rows: root.tab == SearchTabKind.history ? root.history.length
         : root.tab == SearchTabKind.catalog ? root.catalog.length
-        : root.tab == SearchTabKind.playlists ? root.playlists.length
-        : root.collection-tab ? root.tab-tracks.length : 0;
+        : root.playlists.length;
 
     changed tab => {
         root.cursor = -1;
@@ -673,10 +590,8 @@ export component SearchPanel inherits Rectangle {
             root.pick-history(row);
         } else if root.tab == SearchTabKind.catalog {
             root.pick-catalog(root.kind, root.catalog[row].value);
-        } else if root.tab == SearchTabKind.playlists {
+        } else {
             root.open-playlist(row);
-        } else if root.collection-tab {
-            root.pick-tab-track(row);
         }
     }
 
@@ -728,9 +643,8 @@ export component SearchPanel inherits Rectangle {
         { kind: CatalogKind.genre, label: @tr("Жанры") },
         { kind: CatalogKind.year, label: @tr("Годы") },
     ];
-    // Вкладки подборок: список треков.
-    property <bool> collection-tab: root.tab == SearchTabKind.favorites || root.tab == SearchTabKind.most-played
-        || root.tab == SearchTabKind.recently-added || root.tab == SearchTabKind.recently-played;
+    // Вкладки после «Истории».
+    property <[SearchTabKind]> tabs: [SearchTabKind.catalog, SearchTabKind.playlists];
 
     function select-tab(kind: SearchTabKind) {
         root.tab = kind;
@@ -745,19 +659,6 @@ export component SearchPanel inherits Rectangle {
         } else if left + 12px + width + tab-strip.content-x > tab-strip.visible-width {
             tab-strip.content-x = max(tab-strip.visible-width - tab-strip.content-width, tab-strip.visible-width - left - width - 24px);
         }
-    }
-
-    pure function collection-empty() -> string {
-        if root.text != "" {
-            return @tr("Ничего не нашлось.");
-        }
-        if root.tab == SearchTabKind.favorites {
-            return @tr("В избранном пусто. Добавить трек - пункт «В избранное» в меню трека.");
-        }
-        if root.tab == SearchTabKind.recently-added {
-            return @tr("В библиотеке пусто.");
-        }
-        return @tr("Здесь появятся прослушанные треки: трек засчитывается, когда прозвучала половина или 4 минуты.");
     }
 
     background: Dialog.backdrop;
@@ -1158,64 +1059,8 @@ export component SearchPanel inherits Rectangle {
                         }
                     }
                 }
-
-                if root.collection-tab: VerticalLayout {
-                    vertical-stretch: 1;
-                    padding: 6px;
-
-                    if root.tab-tracks.length == 0: Inset {
-                        vertical-stretch: 1;
-
-                        EmptyNote {
-                            vertical-stretch: 1;
-                            text: root.collection-empty();
-                        }
-                    }
-
-                    if root.tab-tracks.length > 0: tracks-list := ListView {
-                        vertical-stretch: 1;
-
-                        // Строка под рамкой - в видимой части.
-                        property <int> cursor-row: root.cursor;
-                        property <length> row-height: 52px;
-                        changed cursor-row => {
-                            if self.cursor-row < 0 {
-                                return;
-                            }
-                            if self.cursor-row * self.row-height + self.content-y < 0 {
-                                self.content-y = -self.cursor-row * self.row-height;
-                            } else if (self.cursor-row + 1) * self.row-height + self.content-y > self.visible-height {
-                                self.content-y = self.visible-height - (self.cursor-row + 1) * self.row-height;
-                            }
-                        }
-
-                        // Список во всю ширину карточки: полоса прокрутки - у её края, строки - с полями.
-                        for entry[index] in root.tab-tracks: Rectangle {
-                            height: tracks-row.height;
-
-                            tracks-row := TabTrackItem {
-                                x: Dialog.list-inset;
-                                width: parent.width - 2 * Dialog.list-inset;
-                                entry: entry;
-                                clicked => {
-                                    root.pick-tab-track(index);
-                                }
-                            }
-
-                            // Рамка строки под клавишами ↑/↓.
-                            if index == root.cursor: Rectangle {
-                                x: tracks-row.x;
-                                width: tracks-row.width;
-                                height: tracks-row.height;
-                                border-radius: 8px;
-                                border-width: 1px;
-                                border-color: Theme.ink(#55555e);
-                                background: Theme.ink(#ffffff08);
-                            }
-                        }
-                    }
-                }
             }
+
             // Плавающая «Очистить историю» - в левом нижнем углу, над списком.
             if root.show-clear: ClearHistoryButton {
                 x: Dialog.list-inset + 6px;

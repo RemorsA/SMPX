@@ -3,8 +3,8 @@ import { Theme } from "theme.slint";
 // Верх окна - одна строка: «назад» (когда список отфильтрован), поле поиска, за ним кнопки
 // настроек и сортировки.
 
-// По чему сортировать список. Подписи - `SortLabels.label`. `natural` - порядок подборки
-// или плейлиста, его нет у главного списка и у поиска.
+// По чему сортировать список. Подписи - `SortLabels.label`. `natural` - порядок
+// плейлиста, его нет у главного списка, папок и поиска.
 export enum SortBy { artist, title, album, track-number, duration, added, natural }
 
 // Порядок списка: поле и направление.
@@ -197,8 +197,8 @@ export component SettingsButton inherits Rectangle {
 
 // Подписи сортировки: на кнопке и в окне «Сортировка».
 export global SortLabels {
-    // Как зовётся `natural` у открытого списка: «Как в подборке», «Как в плейлисте».
-    in-out property <string> natural: @tr("Как в подборке");
+    // Как зовётся `natural` у открытого списка: «Как в плейлисте».
+    in-out property <string> natural: @tr("Как в плейлисте");
 
     public pure function label(by: SortBy) -> string {
         if by == SortBy.artist {

@@ -18,7 +18,6 @@ mod player_ui;
 mod resume_ui;
 mod search_ui;
 mod sound_ui;
-mod sync_ui;
 mod text;
 mod theme_ui;
 mod track_model;
@@ -144,9 +143,6 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     ui.on_language_picked(|index| {
         with_app(|app| app.set_language(index));
     });
-    ui.on_spin_cover_toggled(|on| {
-        with_app(|app| app.set_spin_cover(on));
-    });
     ui.on_keep_playing_toggled(|on| {
         with_app(|app| app.set_keep_playing(on));
     });
@@ -161,12 +157,6 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     });
     ui.on_eq_reset(|| {
         with_app(App::reset_eq);
-    });
-    ui.on_spectrum_toggled(|on| {
-        with_app(|app| app.set_spectrum_enabled(on));
-    });
-    ui.on_animations_toggled(|on| {
-        with_app(|app| app.set_animations(on));
     });
     ui.on_settings_opened(|| {
         with_app(|app| app.refresh_outputs());
@@ -219,18 +209,17 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     ui.on_request_file_access(|| {
         with_app(App::request_file_access);
     });
-    ui.on_watch_toggled(|enabled| {
-        with_app(|app| app.set_watch(enabled));
-    });
-    ui.on_folder_lists_toggled(|on| {
-        with_app(|app| app.set_folder_lists(on));
-    });
     ui.on_sync_library(|| {
         with_app(App::rescan);
     });
     ui.on_play_track(|index| {
         if let Ok(index) = usize::try_from(index) {
             with_app(|app| app.click_track(index));
+        }
+    });
+    ui.on_open_folder(|row| {
+        if let Ok(row) = usize::try_from(row) {
+            with_app(|app| app.open_folder(row));
         }
     });
     ui.on_sort_changed(|choice| {
@@ -269,9 +258,6 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     ui.on_track_action(|action| {
         with_app(|app| app.track_action(action));
     });
-    ui.on_confirm_declined(|| {
-        with_app(App::confirm_declined);
-    });
     ui.on_confirm_accepted(|| {
         with_app(App::confirm_accepted);
     });
@@ -299,11 +285,6 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     ui.on_search_tab_changed(|tab| {
         with_app(|app| app.search_tab_changed(tab));
     });
-    ui.on_pick_tab_track(|row| {
-        if let Ok(row) = usize::try_from(row) {
-            with_app(|app| app.pick_tab_track(row));
-        }
-    });
     ui.on_cycle_repeat(|| {
         with_app(App::cycle_repeat);
     });
@@ -313,30 +294,11 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     ui.on_open_current_menu(|| {
         with_app(App::open_current_menu);
     });
-    ui.on_search_tab_shown(|index, shown| {
-        if let Ok(index) = usize::try_from(index) {
-            with_app(|app| app.set_search_tab_shown(index, shown));
-        }
-    });
-    ui.on_sync_toggled(|on| {
-        with_app(|app| app.sync_toggled(on));
-    });
-    ui.on_pick_sync_dir(|| {
-        with_app(|app| app.pick(folders_ui::PickFor::SyncDir));
-    });
-    ui.on_sync_dir_entered(|input| {
-        with_app(|app| app.set_sync_dir(&input));
-    });
     ui.on_export_backup(|| {
         with_app(|app| app.pick(folders_ui::PickFor::Export));
     });
     ui.on_import_backup(|| {
         with_app(|app| app.pick(folders_ui::PickFor::Import));
-    });
-    ui.on_move_search_tab(|from, to| {
-        if let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) {
-            with_app(|app| app.move_search_tab(from, to));
-        }
     });
     ui.on_search_opened(|| {
         with_app(App::search_opened);
@@ -483,9 +445,6 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     ui.on_send_to_back(|| {
         with_app(App::back_pressed);
     });
-
-    // Автобэкап: проверка сразу, дальше раз в 2 с.
-    with_app(App::restart_sync);
 }
 
 /// Показывает окно и крутит цикл событий, пока плеер не выйдет. Не `ui.run()`: тот выходит,

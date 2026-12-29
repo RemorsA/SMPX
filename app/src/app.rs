@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use player_core::added::AddedLog;
 use player_core::bookmarks::{Bookmark, Chapter};
@@ -17,9 +17,8 @@ use player_core::playback::{DefaultWatch, OutputDevice, Playback, gain_from_perc
 use crate::platform;
 use player_core::playlists;
 use player_core::resume::Resume;
-use player_core::search::{CatalogEntry, Collection, Field, Query, SearchHistory, SearchIndex};
+use player_core::search::{CatalogEntry, Field, Query, SearchHistory, SearchIndex};
 use player_core::settings::Settings;
-use player_core::stats::{Favorites, Listen, PlayStats};
 use player_core::spectrum::{FFT_SIZE, Spectrum};
 use player_core::tags::TrackTags;
 use player_core::watch::FolderWatcher;
@@ -44,8 +43,6 @@ pub enum Confirm {
     ClearHistory,
     /// Импорт резервной копии `App::import`.
     Import,
-    /// В папке автобэкапа - чужая копия: перезаписать или выбрать другую папку.
-    Overwrite,
 }
 
 pub struct App {
@@ -61,22 +58,31 @@ pub struct App {
     pub added_path: Option<PathBuf>,
     /// Кэш тегов (`library-cache.toml` в папке данных): список при запуске - сразу из него.
     pub library_cache_path: Option<PathBuf>,
-    /// Текущее слежение за папкой; замена или `None` останавливает прежнее.
+    /// Слежение за папкой с музыкой (идёт всегда, пока она выбрана и доступна); замена или
+    /// `None` останавливает прежнее.
     pub watcher: Option<FolderWatcher>,
     /// Растёт при каждом новом скане: результаты прежних сканов отбрасываются.
     pub scan_generation: u64,
     /// Вся библиотека в порядке сортировки.
     pub tracks: Vec<Track>,
-    /// Строки списка в окне - номера в `tracks`: все треки или найденные.
+    /// Треки в списке окна - номера в `tracks`: уровень папки или найденные. В окне над ними
+    /// строки папок `folder_rows`, поэтому строка окна = номер в `view` + `folder_rows.len()`.
     pub view: Vec<usize>,
+    /// Папки над треками на открытом уровне (`browse`), по строкам окна. В поиске и плейлисте пусто.
+    pub folder_rows: Vec<player_core::browse::Folder>,
     pub rows: Rc<TrackModel>,
     /// Что писать вместо пустого списка без поиска: читается библиотека, папка пуста или недоступна.
     pub library_note: SharedString,
 
     // Поиск.
     pub index: SearchIndex,
-    /// По чему отфильтрован список; `None` - видны все треки.
+    /// По чему отфильтрован список: `None` - главная (папки и треки корня), `Query::Folder` -
+    /// уровень папки, остальное - поиск или плейлист.
     pub query: Option<Query>,
+    /// Уровень папки, на котором ходят (`browse`; `""` - главная): туда возвращает «назад» из
+    /// поиска. `folder_scrolls` - прокрутка уровней выше, по одному на шаг вглубь.
+    pub folder: String,
+    pub folder_scrolls: Vec<f32>,
     /// Очередь - номера в `tracks`: список, из которого включили трек. По ней «вперёд», «назад»
     /// и переход после конца трека. `queue_query` - каким запросом она отобрана: после скана
     /// и сортировки очередь отбирается заново.
@@ -86,7 +92,7 @@ pub struct App {
     pub shuffled: crate::player_ui::Shuffled,
     /// Растёт при каждом новом отборе: список в окне прокручивается к началу.
     pub list_generation: i32,
-    /// Докуда была прокручена вся библиотека, когда из неё ушли в отбор: «назад» возвращает туда.
+    /// Докуда был прокручен уровень папки, когда из него ушли в поиск: «назад» возвращает туда.
     pub library_scroll: Option<f32>,
     /// Тема системы тёмная (или портал её не сообщил): по ней тема «как в системе».
     pub system_dark: bool,
@@ -99,25 +105,15 @@ pub struct App {
     pub catalog_cache: Option<(Field, Vec<CatalogEntry>)>,
     /// В поле окна поиска стоит текст прежнего запроса, его ещё не правили: вкладки не сужены.
     pub search_untouched: bool,
-    /// Вкладка подборки в окне поиска и её треки (номера в `tracks`) по строкам.
-    pub tab_collection: Option<Collection>,
-    pub tab_tracks: Vec<usize>,
 
-    // Прослушивания, избранное, плейлисты (папка данных).
-    pub play_stats: PlayStats,
-    pub plays_path: Option<PathBuf>,
-    pub favorites: Favorites,
-    pub favorites_path: Option<PathBuf>,
+    // Плейлисты (папка данных).
     pub playlists_dir: Option<PathBuf>,
-    /// Плейлисты, показанные сейчас (вкладка «Плейлисты» или окно выбора): по номеру строки -
-    /// `Query::Playlist` или, только на вкладке, плейлист-папка `Query::Folder`.
-    pub playlist_rows: Vec<Query>,
+    /// Плейлисты, показанные сейчас (вкладка «Плейлисты» или окно выбора): по номеру строки - имя.
+    pub playlist_rows: Vec<String>,
     /// Треки, которые добавляются в плейлист из окна выбора; `picker_selection` - это выбранные
     /// в режиме выбора: после добавления режим закрывается.
     pub picker_paths: Vec<PathBuf>,
     pub picker_selection: bool,
-    /// Сколько прозвучал играющий трек: по нему засчитывается прослушивание.
-    pub listen: Listen,
 
     // Режим выбора и меню трека.
     pub selecting: bool,
@@ -220,19 +216,6 @@ pub struct App {
     /// Идёт правка тегов в окне «О треке».
     pub edit: Option<EditState>,
 
-    // Автобэкап в выбранную папку (`sync_ui`).
-    /// Имя устройства (`sync.toml` в папке данных): по нему видно, своя ли копия в папке.
-    pub sync_state: player_core::sync::SyncState,
-    /// Раз в 2 с, пока автобэкап включён: не поменялось ли своё.
-    pub sync_timer: Timer,
-    /// Что лежит в файле автобэкапа (пути от папки с музыкой); `None` - неизвестно, при
-    /// следующей проверке файл перепишется, если в нём не то.
-    pub sync_shared: Option<player_core::sync::Shared>,
-    /// Время записи своих файлов (настройки, история, избранное, прослушивания, папка плейлистов):
-    /// не изменилось - нечего и перечитывать.
-    pub sync_times: Vec<Option<SystemTime>>,
-    /// Что было последним: записано или ошибка.
-    pub sync_last: Option<crate::sync_ui::SyncEvent>,
     /// Прочитанная резервная копия: ждёт ответа «Импортировать?».
     pub import: Option<crate::backup_ui::Import>,
     /// Android: после «Разрешить доступ» раз в секунду - не дали ли доступ к файлам
@@ -255,9 +238,7 @@ impl App {
         }));
         let bars = Rc::new(VecModel::from(vec![0.0; BANDS]));
         ui.set_tracks(ModelRc::from(rows.clone()));
-        // Эквалайзер выключен (раздел «ОПТИМИЗАЦИЯ») - полос нет: модель пустая.
-        ui.set_spectrum(if settings.spectrum { ModelRc::from(bars.clone()) } else { ModelRc::default() });
-        crate::theme_ui::show_optimization(&ui, &settings);
+        ui.set_spectrum(ModelRc::from(bars.clone()));
         let system_volume = platform::system_volume();
         let volume = system_volume.unwrap_or_else(|| settings.start_volume());
         ui.set_volume(volume);
@@ -279,15 +260,8 @@ impl App {
             })
         });
 
-        let plays_path = PlayStats::default_path();
-        let play_stats = load_or_default(plays_path.as_deref(), "Счёт прослушиваний", PlayStats::load);
-        let favorites_path = Favorites::default_path();
-        let favorites = load_or_default(favorites_path.as_deref(), "Избранное", Favorites::load);
         ui.set_repeat_mode(crate::player_ui::repeat_to_ui(settings.repeat));
         ui.set_shuffle(settings.shuffle);
-        crate::search_ui::show_search_tabs(&ui, &settings);
-
-        ui.set_spin_cover(settings.spin_cover);
         ui.set_keep_playing(settings.keep_playing_on_close);
         let output = crate::sound_ui::chosen_output(&settings);
         ui.set_audio_system(crate::sound_ui::system_to_ui(output.system));
@@ -297,8 +271,6 @@ impl App {
         playback.set_gain(output_gain(system_volume.is_some(), volume));
         playback.set_equalizer(settings.eq.active());
         crate::sound_ui::show_eq(&ui, &settings.eq);
-
-        let sync_state = player_core::sync::SyncState::load(player_core::sync::SyncState::default_path().as_deref());
 
         let resume_path = Resume::default_path();
         let resume = load_or_default(resume_path.as_deref(), "Место для продолжения", Resume::load);
@@ -315,10 +287,13 @@ impl App {
             scan_generation: 0,
             tracks: Vec::new(),
             view: Vec::new(),
+            folder_rows: Vec::new(),
             rows,
             library_note: SharedString::new(),
             index: SearchIndex::new(&[]),
             query: None,
+            folder: String::new(),
+            folder_scrolls: Vec::new(),
             queue: Vec::new(),
             queue_query: None,
             shuffled: crate::player_ui::Shuffled::default(),
@@ -330,17 +305,10 @@ impl App {
             history_path,
             catalog_cache: None,
             search_untouched: false,
-            tab_collection: None,
-            tab_tracks: Vec::new(),
-            play_stats,
-            plays_path,
-            favorites,
-            favorites_path,
             playlists_dir: playlists::default_dir(),
             playlist_rows: Vec::new(),
             picker_paths: Vec::new(),
             picker_selection: false,
-            listen: Listen::default(),
             selecting: false,
             selected: HashSet::new(),
             anchor: None,
@@ -390,11 +358,6 @@ impl App {
             info_path: None,
             info_tags: None,
             edit: None,
-            sync_state,
-            sync_timer: Timer::default(),
-            sync_shared: None,
-            sync_times: Vec::new(),
-            sync_last: None,
             import: None,
             access_timer: Timer::default(),
             access_polls: 0,

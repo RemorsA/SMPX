@@ -1,31 +1,52 @@
-//! Поиск по библиотеке: что видно в списке, очередь воспроизведения, окно поиска с историей
-//! запросов, каталогом (исполнители, альбомы, жанры, годы), подборками и плейлистами.
+//! Что видно в списке: папки и треки (просмотр по папкам, `player_core::browse`), поиск по
+//! библиотеке и плейлисты; очередь воспроизведения; окно поиска с историей запросов,
+//! каталогом (исполнители, альбомы, жанры, годы) и плейлистами.
 //!
-//! `tracks` - вся библиотека, `view` - номера треков, которые сейчас в списке. Включили трек -
-//! видимый список становится очередью: «вперёд», «назад» и конец трека идут по ней.
-//! У главного списка порядок - `settings.tracks_sort` (по нему отсортированы сами `tracks`),
-//! у каждого отфильтрованного - свой, из `history.sorts`.
+//! `tracks` - вся библиотека, `view` - номера треков, которые сейчас в списке, над ними -
+//! строки папок `folder_rows`. Главная (`query = None`) - папки внутри папки с музыкой и треки,
+//! лежащие прямо в ней; вошли в папку - `Query::Folder(уровень)`, её подпапки и треки. Уровни
+//! в историю поиска не идут. Включили трек - видимые треки становятся очередью: «вперёд»,
+//! «назад» и конец трека идут по ней. У главной и папок порядок - `settings.tracks_sort` (по
+//! нему отсортированы сами `tracks`), у поиска и плейлиста - свой, из `history.sorts`.
 
+use std::path::Path;
 use std::rc::Rc;
 
+use player_core::browse::{self, Folder};
 use player_core::library::{self, SortBy, SortOrder};
-use player_core::search::{self, CatalogEntry, Collection, Field, Query, SearchIndex, artist_pieces};
-use player_core::settings::{SearchTab, Settings};
-use player_core::{folder_lists, playlists, stats};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use player_core::playlists;
+use player_core::search::{self, CatalogEntry, Field, Query, SearchIndex, artist_pieces};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, Confirm};
 use crate::i18n::tr;
 use crate::library_ui::sort_to_ui;
-use crate::{AppWindow, CatalogKind, CatalogRow, HistoryEntry, LinkPart, SearchTabKind, SearchTabSetting, SortLabels, text};
+use crate::{CatalogKind, CatalogRow, HistoryEntry, LinkPart, SearchTabKind, SortLabels, text};
+
+/// Вкладки окна поиска по порядку (Ctrl+Tab).
+const SEARCH_TABS: [SearchTabKind; 3] = [SearchTabKind::History, SearchTabKind::Catalog, SearchTabKind::Playlists];
 
 impl App {
     /// Треки поменялись (скан, сортировка, папка): индекс поиска заново, список и очередь
-    /// отбираются тем же запросом, что и раньше. Прокрутка списка не сбрасывается.
+    /// отбираются тем же запросом, что и раньше. Прокрутка списка не сбрасывается. Папку, где
+    /// ходили, удалили или переименовали - на главную.
     pub(crate) fn library_changed(&mut self) {
         self.index = SearchIndex::new(&self.tracks);
         self.catalog_cache = None;
-        self.view = self.select(self.query.as_ref());
+        if !self.folder.is_empty() && !self.level_exists(&self.folder) {
+            self.folder.clear();
+            self.folder_scrolls.clear();
+            if matches!(self.query, Some(Query::Folder(_))) {
+                self.query = None;
+                self.show_query();
+            }
+        }
+        if let Some(Query::Folder(level)) = &self.queue_query
+            && !self.level_exists(level)
+        {
+            self.queue_query = None;
+        }
+        (self.folder_rows, self.view) = self.select_level(self.query.as_ref());
         self.queue = self.select(self.queue_query.as_ref());
         self.show_view();
         self.find_current();
@@ -36,27 +57,66 @@ impl App {
     pub(crate) fn track_retagged(&mut self, index: usize) {
         self.index = SearchIndex::new(&self.tracks);
         self.catalog_cache = None;
-        if let (Some(row), Some(track)) = (self.view.iter().position(|&shown| shown == index), self.tracks.get(index)) {
-            self.rows.set_track(row, track);
+        if let (Some(pos), Some(track)) = (self.view.iter().position(|&shown| shown == index), self.tracks.get(index)) {
+            self.rows.set_track(pos + self.folder_rows.len(), track);
         }
     }
 
-    /// Номера треков по запросу в порядке его списка; без запроса - все.
-    fn select(&self, query: Option<&Query>) -> Vec<usize> {
-        let Some(query) = query else {
-            return (0..self.tracks.len()).collect();
+    /// Номера треков по запросу в порядке его списка; без запроса - треки главной.
+    pub(crate) fn select(&self, query: Option<&Query>) -> Vec<usize> {
+        self.select_level(query).1
+    }
+
+    /// Папки и треки списка по запросу. Папки есть только на главной и на уровне папки; папка с
+    /// музыкой не выбрана - на главной все треки.
+    fn select_level(&self, query: Option<&Query>) -> (Vec<Folder>, Vec<usize>) {
+        let level = match query {
+            None => "",
+            Some(Query::Folder(level)) => level.as_str(),
+            Some(query) => {
+                let mut found = match query {
+                    Query::Playlist(name) => self.playlist_tracks(name),
+                    _ => self.index.find(query),
+                };
+                library::sort_indices(&self.tracks, &mut found, self.history.sort_for(query));
+                return (Vec::new(), found);
+            }
         };
-        let mut found = match query {
-            Query::Text(_) | Query::Field(..) => self.index.find(query),
-            Query::Collection(kind) => stats::collection(&self.tracks, &self.favorites, *kind),
-            Query::Playlist(name) => self.playlist_tracks(name),
-            Query::Folder(name) => match &self.settings.music_dir {
-                Some(music_dir) => folder_lists::tracks_of(&self.tracks, music_dir, name),
-                None => Vec::new(),
-            },
+        match &self.settings.music_dir {
+            Some(music_dir) => {
+                let level = browse::level(&self.tracks, music_dir, level);
+                (level.folders, level.tracks)
+            }
+            None => (Vec::new(), (0..self.tracks.len()).collect()),
+        }
+    }
+
+    /// Есть ли в библиотеке что-то на уровне `level`.
+    fn level_exists(&self, level: &str) -> bool {
+        self.settings.music_dir.as_deref().is_some_and(|music_dir| !browse::level(&self.tracks, music_dir, level).is_empty())
+    }
+
+    /// Номер в `view` по строке окна: над треками стоят строки папок. Строка папки - `None`.
+    pub(crate) fn view_pos(&self, row: usize) -> Option<usize> {
+        row.checked_sub(self.folder_rows.len()).filter(|&pos| pos < self.view.len())
+    }
+
+    /// Трек (номер в `tracks`) в строке окна; строка папки - `None`.
+    pub(crate) fn row_track(&self, row: usize) -> Option<usize> {
+        self.view_pos(row).map(|pos| self.view[pos])
+    }
+
+    /// Очередь после перезапуска - треки той папки, где лежит отложенный трек (на главной - треки
+    /// корня).
+    pub(crate) fn queue_folder_of(&mut self, index: usize) {
+        let (Some(music_dir), Some(track)) = (&self.settings.music_dir, self.tracks.get(index)) else {
+            return;
         };
-        library::sort_indices(&self.tracks, &mut found, self.history.sort_for(query));
-        found
+        let Some(level) = track.path.parent().and_then(|dir| level_of(music_dir, dir)) else {
+            return;
+        };
+        self.queue_query = level_query(&level);
+        self.queue = self.select(self.queue_query.as_ref());
     }
 
     /// Треки плейлиста из библиотеки, по порядку в нём. Не прочитался - пусто.
@@ -73,18 +133,19 @@ impl App {
         }
     }
 
-    /// Список и очередь отбираются заново тем же запросом: поменялись избранное, плейлист,
-    /// порядок. Прокрутка списка не сбрасывается.
+    /// Список и очередь отбираются заново тем же запросом: поменялись плейлист, порядок.
+    /// Прокрутка списка не сбрасывается.
     pub(crate) fn refresh_lists(&mut self) {
-        self.view = self.select(self.query.as_ref());
+        (self.folder_rows, self.view) = self.select_level(self.query.as_ref());
         self.queue = self.select(self.queue_query.as_ref());
         self.show_view();
     }
 
-    /// Показывает `view` в списке и отмечает в нём играющий трек.
+    /// Показывает папки и `view` в списке и отмечает в нём играющий трек.
     pub(crate) fn show_view(&mut self) {
-        self.rows.set_tracks(self.view.iter().filter_map(|&index| self.tracks.get(index)));
-        let empty = if self.query.is_some() && self.view.is_empty() && !self.tracks.is_empty() {
+        self.rows.set_tracks(&self.folder_rows, self.view.iter().filter_map(|&index| self.tracks.get(index)));
+        let searched = self.query.as_ref().is_some_and(|query| !matches!(query, Query::Folder(_)));
+        let empty = if searched && self.view.is_empty() && !self.tracks.is_empty() {
             SharedString::from(tr("Ничего не найдено", "Nothing found"))
         } else {
             self.library_note.clone()
@@ -94,47 +155,39 @@ impl App {
         self.show_selection();
     }
 
-    /// Применить запрос (`None` - все треки): список, поле в шапке, кнопка «назад»; окно поиска
-    /// закрывается, запрос - наверх истории. Очередь не меняется, пока не включат трек из нового списка.
+    /// Применить запрос (`None` - главная): список, поле в шапке, кнопка «назад»; окно поиска
+    /// закрывается, запрос - наверх истории (уровни папок туда не идут). Очередь не меняется,
+    /// пока не включат трек из нового списка.
     fn apply_query(&mut self, query: Option<Query>) {
-        self.apply_query_at(query, None);
-    }
-
-    /// То же, а список прокручивается к треку `scroll_to` (номер в `tracks`).
-    fn apply_query_at(&mut self, query: Option<Query>, scroll_to: Option<usize>) {
         if let Some(query) = &query
             && self.history.push(query)
         {
             self.save_history();
         }
         self.ui.set_search_open(false);
-        let scroll = match scroll_to {
-            Some(index) => Scroll::Track(index),
-            None => Scroll::Top,
-        };
-        self.set_query(query, scroll);
+        self.set_query(query, Scroll::Top);
     }
 
-    /// Новый список без истории и без окна поиска. Уход из всей библиотеки запоминает, докуда
-    /// она прокручена, возврат в неё (без своей прокрутки) - возвращает туда.
+    /// Новый список без истории и без окна поиска. Уход из папок в поиск или плейлист
+    /// запоминает, докуда прокручен уровень, возврат на него (без своей прокрутки) - возвращает туда.
     pub(crate) fn set_query(&mut self, query: Option<Query>, scroll: Scroll) {
-        if self.query.is_none() && query.is_some() {
+        let was_browsing = browsing(self.query.as_ref());
+        let browsing = browsing(query.as_ref());
+        if was_browsing && !browsing {
             self.library_scroll = Some(self.ui.get_list_scrolled());
         }
-        let scroll = match (&query, scroll) {
-            (None, Scroll::Top) => self.library_scroll.take().map_or(Scroll::Top, Scroll::Offset),
-            (_, scroll) => scroll,
+        let scroll = match scroll {
+            Scroll::Top if browsing && !was_browsing => self.library_scroll.take().map_or(Scroll::Top, Scroll::Offset),
+            scroll => scroll,
         };
-        self.view = self.select(query.as_ref());
+        (self.folder_rows, self.view) = self.select_level(query.as_ref());
         self.query = query;
         self.show_query();
         self.show_view();
-        let (row, offset) = match scroll {
-            Scroll::Top => (None, 0.0),
-            Scroll::Track(index) => (self.view.iter().position(|&shown| shown == index), 0.0),
-            Scroll::Offset(offset) => (None, offset),
+        let offset = match scroll {
+            Scroll::Top => 0.0,
+            Scroll::Offset(offset) => offset,
         };
-        self.ui.set_list_scroll_row(row.and_then(|row| i32::try_from(row).ok()).unwrap_or(-1));
         self.ui.set_list_scroll_offset(offset);
         self.list_generation += 1;
         self.ui.set_list_generation(self.list_generation);
@@ -146,7 +199,7 @@ impl App {
         self.ui.set_search_label(query.map(query_label).unwrap_or_default().into());
         self.ui.set_search_scope(query.map(query_scope).unwrap_or_default().into());
         self.ui.set_search_active(query.is_some());
-        // В поле окна поиска - текст запроса; у подборки и плейлиста там пусто.
+        // В поле окна поиска - текст запроса; у папки и плейлиста там пусто.
         let prefill = match query {
             Some(Query::Text(text) | Query::Field(_, text)) => text.as_str(),
             _ => "",
@@ -159,6 +212,7 @@ impl App {
     fn show_sort(&self) {
         let (order, subtitle) = match &self.query {
             None => (self.settings.tracks_sort, tr("Вся библиотека", "Whole library").to_owned()),
+            Some(Query::Folder(level)) => (self.settings.tracks_sort, tr(format!("Папка: {level}"), format!("Folder: {level}"))),
             Some(query) => {
                 let scope = query_scope(query);
                 let label = query_label(query);
@@ -170,24 +224,19 @@ impl App {
                 (self.history.sort_for(query), subtitle)
             }
         };
-        let natural = match &self.query {
-            Some(Query::Collection(_)) => Some(tr("Как в подборке", "As in the collection")),
-            Some(Query::Playlist(_)) => Some(tr("Как в плейлисте", "As in the playlist")),
-            Some(Query::Folder(_)) => Some(tr("Как в папке", "As in the folder")),
-            _ => None,
-        };
-        if let Some(label) = natural {
-            self.ui.global::<SortLabels>().set_natural(label.into());
+        let natural = matches!(self.query, Some(Query::Playlist(_)));
+        if natural {
+            self.ui.global::<SortLabels>().set_natural(tr("Как в плейлисте", "As in the playlist").into());
         }
-        self.ui.set_sort_has_natural(natural.is_some());
+        self.ui.set_sort_has_natural(natural);
         self.ui.set_sort_subtitle(subtitle.into());
         self.ui.set_tracks_sort(sort_to_ui(order));
     }
 
-    /// Выбрали порядок в окне «Сортировка»: главный список - для всей библиотеки (в настройки),
-    /// отфильтрованный - только для своего запроса (в историю поиска).
+    /// Выбрали порядок в окне «Сортировка»: у главной и папок - для всей библиотеки (в
+    /// настройки), у поиска и плейлиста - только для своего запроса (в историю поиска).
     pub(crate) fn sort_current_list(&mut self, order: SortOrder) {
-        let Some(query) = self.query.clone() else {
+        let Some(query) = self.query.clone().filter(|query| !matches!(query, Query::Folder(_))) else {
             if order.by == SortBy::Natural {
                 return;
             }
@@ -201,7 +250,7 @@ impl App {
         if self.history.set_sort(&query, order) {
             self.save_history();
         }
-        self.view = self.select(Some(&query));
+        (self.folder_rows, self.view) = self.select_level(Some(&query));
         if self.queue_query.as_ref().is_some_and(|queued| queued.same_as(&query)) {
             self.queue.clone_from(&self.view);
         }
@@ -209,10 +258,19 @@ impl App {
         self.show_sort();
     }
 
-    /// Щелчок по карточке: другой трек играет с начала, и видимый список становится очередью;
-    /// тот же трек - пауза или дальше с того же места.
+    /// Щелчок по карточке (или Enter на ней): строка папки - войти в неё, трек - `click_view`.
     pub fn click_track(&mut self, row: usize) {
-        let Some(&index) = self.view.get(row) else {
+        match self.view_pos(row) {
+            Some(pos) => self.click_view(pos),
+            None if row < self.folder_rows.len() => self.open_folder(row),
+            None => {}
+        }
+    }
+
+    /// Трек `view[pos]`: другой трек играет с начала, и видимые треки становятся очередью;
+    /// тот же трек - пауза или дальше с того же места.
+    pub(crate) fn click_view(&mut self, pos: usize) {
+        let Some(&index) = self.view.get(pos) else {
             return;
         };
         // Играющий или отложенный трек: пауза или «играть» с того же места.
@@ -247,13 +305,11 @@ impl App {
         self.show_tab(tab);
     }
 
-    /// Ctrl+Tab в окне поиска: соседняя вкладка по кругу, «История» - первая.
+    /// Ctrl+Tab в окне поиска: соседняя вкладка по кругу.
     pub fn search_step_tab(&mut self, step: i32) {
-        let mut order = vec![SearchTabKind::History];
-        order.extend(self.ui.get_search_tabs().iter());
         let now = self.ui.get_search_tab();
-        let at = order.iter().position(|&tab| tab == now).unwrap_or(0);
-        let next = order[step_index(at, step, order.len())];
+        let at = SEARCH_TABS.iter().position(|&tab| tab == now).unwrap_or(0);
+        let next = SEARCH_TABS[step_index(at, step, SEARCH_TABS.len())];
         self.ui.set_search_tab(next);
         self.show_tab(next);
     }
@@ -269,10 +325,6 @@ impl App {
             SearchTabKind::History => self.show_history(&filter),
             SearchTabKind::Catalog => self.show_catalog(&filter),
             SearchTabKind::Playlists => self.show_playlists(&filter),
-            SearchTabKind::Favorites => self.show_tab_tracks(Collection::Favorites, &filter),
-            SearchTabKind::MostPlayed => self.show_tab_tracks(Collection::MostPlayed, &filter),
-            SearchTabKind::RecentlyAdded => self.show_tab_tracks(Collection::RecentlyAdded, &filter),
-            SearchTabKind::RecentlyPlayed => self.show_tab_tracks(Collection::RecentlyPlayed, &filter),
         }
     }
 
@@ -311,7 +363,7 @@ impl App {
             format!("Из истории пропадут все запросы: {count}. Вернуть их не получится."),
             format!("All queries leave the history: {count}. They cannot be brought back."),
         );
-        self.ask(Confirm::ClearHistory, tr("Очистить историю поиска?", "Clear the search history?"), &message, tr("Очистить", "Clear"), None);
+        self.ask(Confirm::ClearHistory, tr("Очистить историю поиска?", "Clear the search history?"), &message, tr("Очистить", "Clear"));
     }
 
     /// Подтвердили очистку: запросы уходят, порядок сортировки списков остаётся.
@@ -333,23 +385,45 @@ impl App {
         self.apply_query(Some(Query::Field(field_from_ui(kind), value.to_owned())));
     }
 
-    /// Кнопка «назад»: снова вся библиотека. Очередь остаётся, пока не включат другой трек.
+    /// Кнопка «назад»: из поиска и плейлиста - на уровень папки, откуда в них ушли; из папки -
+    /// в папку выше, туда, докуда она была прокручена. Очередь остаётся, пока не включат другой трек.
     pub fn search_back(&mut self) {
-        self.apply_query(None);
-    }
-
-    /// Трек на вкладке подборки: список становится подборкой и прокручивается к нему,
-    /// трек не включается.
-    pub fn pick_tab_track(&mut self, row: usize) {
-        if let (Some(kind), Some(&index)) = (self.tab_collection, self.tab_tracks.get(row)) {
-            self.apply_query_at(Some(Query::Collection(kind)), Some(index));
+        match &self.query {
+            None => {}
+            Some(Query::Folder(level)) => {
+                let parent = browse::parent(level).unwrap_or_default().to_owned();
+                let scroll = self.folder_scrolls.pop().map_or(Scroll::Top, Scroll::Offset);
+                self.folder.clone_from(&parent);
+                self.ui.set_search_open(false);
+                self.set_query(level_query(&parent), scroll);
+            }
+            Some(_) => self.apply_query(level_query(&self.folder.clone())),
         }
     }
 
-    /// Плейлист или папка на вкладке «Плейлисты»: список становится ими.
+    /// Открытый список пропал (удалили плейлист): назад на уровень папки.
+    pub(crate) fn leave_to_folder(&mut self) {
+        self.set_query(level_query(&self.folder.clone()), Scroll::Top);
+    }
+
+    /// Строка папки: войти в неё. Прокрутка уровня запоминается для «назад».
+    pub fn open_folder(&mut self, row: usize) {
+        let Some(folder) = self.folder_rows.get(row) else {
+            return;
+        };
+        let level = match &self.query {
+            Some(Query::Folder(level)) => browse::join(level, &folder.name),
+            _ => folder.name.clone(),
+        };
+        self.folder_scrolls.push(self.ui.get_list_scrolled());
+        self.folder.clone_from(&level);
+        self.set_query(Some(Query::Folder(level)), Scroll::Top);
+    }
+
+    /// Плейлист на вкладке «Плейлисты»: список становится им.
     pub fn open_playlist(&mut self, row: usize) {
-        if let Some(query) = self.playlist_rows.get(row).cloned() {
-            self.apply_query(Some(query));
+        if let Some(name) = self.playlist_rows.get(row).cloned() {
+            self.apply_query(Some(Query::Playlist(name)));
         }
     }
 
@@ -357,32 +431,6 @@ impl App {
     pub fn catalog_kind_changed(&mut self) {
         let filter = self.search_filter();
         self.show_catalog(&filter);
-    }
-
-    /// Настройки: переставить вкладку окна поиска.
-    pub fn move_search_tab(&mut self, from: usize, to: usize) {
-        let tabs = &mut self.settings.search_tabs;
-        if from >= tabs.len() || to >= tabs.len() || from == to {
-            return;
-        }
-        let tab = tabs.remove(from);
-        tabs.insert(to, tab);
-        show_search_tabs(&self.ui, &self.settings);
-        self.save_settings();
-    }
-
-    /// Переключатель у вкладки в настройках: показать её в окне поиска или скрыть.
-    pub fn set_search_tab_shown(&mut self, index: usize, shown: bool) {
-        let Some(&tab) = self.settings.search_tabs.get(index) else {
-            return;
-        };
-        let hidden = &mut self.settings.hidden_search_tabs;
-        hidden.retain(|&other| other != tab);
-        if !shown {
-            hidden.push(tab);
-        }
-        show_search_tabs(&self.ui, &self.settings);
-        self.save_settings();
     }
 
     /// «История»: запросы, в которых есть все набранные слова.
@@ -404,7 +452,7 @@ impl App {
         self.ui.set_search_has_history(!self.history.queries.is_empty());
     }
 
-    /// «Вкладки»: значения выбранного раздела, в которых есть все набранные слова.
+    /// «Каталог»: значения выбранного раздела, в которых есть все набранные слова.
     fn show_catalog(&mut self, typed: &str) {
         let field = field_from_ui(self.ui.get_catalog_kind());
         if self.catalog_cache.as_ref().is_none_or(|(cached, _)| *cached != field) {
@@ -420,41 +468,6 @@ impl App {
             .map(catalog_row)
             .collect();
         self.ui.set_catalog(ModelRc::from(Rc::new(VecModel::from(rows))));
-    }
-
-    /// Вкладка подборки: треки, в названии, исполнителе или альбоме которых есть все набранные
-    /// слова; справа - длительность, сколько раз слушали или когда.
-    fn show_tab_tracks(&mut self, kind: Collection, typed: &str) {
-        let words = search::words(typed);
-        let now = std::time::SystemTime::now();
-        self.tab_collection = Some(kind);
-        self.tab_tracks = stats::collection(&self.tracks, &self.favorites, kind)
-            .into_iter()
-            .filter(|&index| {
-                let track = &self.tracks[index];
-                let text = [Some(track.title.as_str()), track.artist.as_deref(), track.album.as_deref()];
-                search::has_words(&search::words(&text.iter().flatten().copied().collect::<Vec<_>>().join(" ")), &words)
-            })
-            .collect();
-        let rows: Vec<crate::TabTrack> = self
-            .tab_tracks
-            .iter()
-            .map(|&index| {
-                let track = &self.tracks[index];
-                let detail = match kind {
-                    Collection::Favorites => track.duration.map(|duration| text::clock(duration.as_secs())),
-                    Collection::MostPlayed => Some(text::times_label(track.plays)),
-                    Collection::RecentlyAdded => track.added.map(|time| text::day_label(time, now)),
-                    Collection::RecentlyPlayed => track.last_played.map(|time| text::moment_label(time, now)),
-                };
-                crate::TabTrack {
-                    title: track.title.as_str().into(),
-                    artist: track.artist.as_deref().unwrap_or_default().into(),
-                    detail: detail.unwrap_or_default().into(),
-                }
-            })
-            .collect();
-        self.ui.set_tab_tracks(ModelRc::from(Rc::new(VecModel::from(rows))));
     }
 
     pub(crate) fn save_history(&self) {
@@ -484,52 +497,38 @@ fn catalog_row(entry: &CatalogEntry) -> CatalogRow {
     }
 }
 
-/// Вкладки после «Истории»: видимые - в окно поиска, все с отметкой «показана» - в настройки.
-pub fn show_search_tabs(ui: &AppWindow, settings: &Settings) {
-    let shown = |tab: &SearchTab| !settings.hidden_search_tabs.contains(tab);
-    let visible: Vec<SearchTabKind> = settings.search_tabs.iter().filter(|tab| shown(tab)).map(tab_kind).collect();
-    let all: Vec<SearchTabSetting> =
-        settings.search_tabs.iter().map(|tab| SearchTabSetting { kind: tab_kind(tab), shown: shown(tab) }).collect();
-    ui.set_search_tabs(ModelRc::from(Rc::new(VecModel::from(visible))));
-    ui.set_search_tab_settings(ModelRc::from(Rc::new(VecModel::from(all))));
-}
-
-fn tab_kind(tab: &SearchTab) -> SearchTabKind {
-    match tab {
-        SearchTab::Catalog => SearchTabKind::Catalog,
-        SearchTab::Playlists => SearchTabKind::Playlists,
-        SearchTab::Favorites => SearchTabKind::Favorites,
-        SearchTab::MostPlayed => SearchTabKind::MostPlayed,
-        SearchTab::RecentlyAdded => SearchTabKind::RecentlyAdded,
-        SearchTab::RecentlyPlayed => SearchTabKind::RecentlyPlayed,
-    }
-}
-
-/// Текст запроса в поле в шапке и в истории: у подборки - её название.
+/// Текст запроса в поле в шапке и в истории: у папки - её имя.
 fn query_label(query: &Query) -> String {
     match query {
-        Query::Collection(kind) => collection_label(*kind).to_owned(),
+        Query::Folder(level) => browse::name(level).to_owned(),
         _ => query.text().to_owned(),
     }
 }
 
-/// Плашка области у запроса: поле, «Подборка», «Плейлист», «Папка»; у текста пусто.
+/// Список - главная или уровень папки (не поиск и не плейлист).
+fn browsing(query: Option<&Query>) -> bool {
+    matches!(query, None | Some(Query::Folder(_)))
+}
+
+/// Запрос уровня папки: у главной - `None`.
+fn level_query(level: &str) -> Option<Query> {
+    if level.is_empty() { None } else { Some(Query::Folder(level.to_owned())) }
+}
+
+/// Уровень папки `dir` внутри папки с музыкой (части через `/`); вне её - `None`.
+fn level_of(music_dir: &Path, dir: &Path) -> Option<String> {
+    let rest = dir.strip_prefix(music_dir).ok()?;
+    let parts: Vec<_> = rest.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
+    Some(parts.join("/"))
+}
+
+/// Плашка области у запроса: поле, «Плейлист», «Папка»; у текста пусто.
 fn query_scope(query: &Query) -> &'static str {
     match query {
         Query::Text(_) => "",
         Query::Field(field, _) => scope_label(*field),
-        Query::Collection(_) => tr("Подборка", "Collection"),
         Query::Playlist(_) => tr("Плейлист", "Playlist"),
         Query::Folder(_) => tr("Папка", "Folder"),
-    }
-}
-
-pub(crate) fn collection_label(kind: Collection) -> &'static str {
-    match kind {
-        Collection::Favorites => tr("Избранное", "Favorites"),
-        Collection::MostPlayed => tr("Самые прослушиваемые", "Most played"),
-        Collection::RecentlyAdded => tr("Недавно добавленные", "Recently added"),
-        Collection::RecentlyPlayed => tr("Недавно воспроизводимые", "Recently played"),
     }
 }
 
@@ -543,10 +542,8 @@ fn step_index(at: usize, step: i32, len: usize) -> usize {
 /// Куда прокрутить новый список.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Scroll {
-    /// К началу; у всей библиотеки - туда, где она была перед уходом в отбор.
+    /// К началу; у уровня папки после поиска - туда, где он был перед уходом в поиск.
     Top,
-    /// К треку (номер в `tracks`): он посередине.
-    Track(usize),
     /// На столько пикселей от начала (сколько влезет).
     Offset(f32),
 }
@@ -573,7 +570,16 @@ fn field_from_ui(kind: CatalogKind) -> Field {
 
 #[cfg(test)]
 mod tests {
-    use super::step_index;
+    use super::{level_of, step_index};
+    use std::path::Path;
+
+    #[test]
+    fn levels_inside_the_music_folder() {
+        let music = Path::new("/m");
+        assert_eq!(level_of(music, Path::new("/m")).as_deref(), Some(""));
+        assert_eq!(level_of(music, Path::new("/m/Rock/Live")).as_deref(), Some("Rock/Live"));
+        assert_eq!(level_of(music, Path::new("/other")), None);
+    }
 
     #[test]
     fn tabs_step_around() {

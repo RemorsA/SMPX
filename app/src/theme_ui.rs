@@ -1,17 +1,12 @@
 //! Тема окна: настройка «как в системе», «тёмная», «светлая». Тему системы сообщает платформа
 //! (`platform::SystemTheme`: на Linux - XDG-портал); не сообщила - тема системы считается тёмной.
 
-use player_core::settings::{Language, Settings, Theme};
-use player_core::spectrum::Spectrum;
-use slint::{ComponentHandle, Model, ModelRc};
+use player_core::settings::{Language, Theme};
+use slint::ComponentHandle;
 
-use crate::app::{App, BANDS};
+use crate::app::App;
 use crate::i18n::tr;
-use crate::{AppWindow, Motion, ThemeChoice};
-
-/// Шаг кадров окна при игре (мс): со спектром - его полосы, без него - только время и полоса.
-const FRAME_MS: i64 = 33;
-const FRAME_WITHOUT_SPECTRUM_MS: i64 = 100;
+use crate::{AppWindow, ThemeChoice};
 
 /// Slint 1.19 на новой поверхности окна (Android вернул окно из фона, Linux снова показал
 /// спрятанное) сбрасывает кэш замеров текста, и ширина по тексту перестаёт следить за его сменой:
@@ -34,15 +29,6 @@ pub fn remeasure_on_new_surface(ui: &AppWindow) {
             });
         }
     });
-}
-
-/// «ОПТИМИЗАЦИЯ» в окно: переключатели, длительности анимаций, шаг кадров. Модель спектра
-/// ставит `App::apply_optimization` (при запуске - `App::new`).
-pub fn show_optimization(ui: &AppWindow, settings: &Settings) {
-    ui.set_spectrum_enabled(settings.spectrum);
-    ui.set_animations(settings.animations);
-    ui.global::<Motion>().set_on(settings.animations);
-    ui.set_frame_interval(if settings.spectrum { FRAME_MS } else { FRAME_WITHOUT_SPECTRUM_MS });
 }
 
 pub fn theme_to_ui(theme: Theme) -> ThemeChoice {
@@ -82,37 +68,6 @@ impl App {
         self.apply_theme();
     }
 
-    /// «Вращать обложку»: обложка играющего трека - крутящаяся пластинка.
-    pub fn set_spin_cover(&mut self, on: bool) {
-        self.settings.spin_cover = on;
-        self.save_settings();
-    }
-
-    /// «Спектр»: выключен - спектр не считается, полос нет (пустая модель), кадры реже.
-    pub fn set_spectrum_enabled(&mut self, on: bool) {
-        self.settings.spectrum = on;
-        self.save_settings();
-        self.apply_optimization();
-    }
-
-    /// «Анимации»: выключены - все длительности `Motion` нулевые.
-    pub fn set_animations(&mut self, on: bool) {
-        self.settings.animations = on;
-        self.save_settings();
-        self.apply_optimization();
-    }
-
-    pub(crate) fn apply_optimization(&mut self) {
-        show_optimization(&self.ui, &self.settings);
-        // Спектр с нуля: пока он был выключен, уровни не считались и устарели.
-        self.spectrum = Spectrum::new(BANDS);
-        for index in 0..self.bars.row_count() {
-            self.bars.set_row_data(index, 0.0);
-        }
-        let model = if self.settings.spectrum { ModelRc::from(self.bars.clone()) } else { ModelRc::default() };
-        self.ui.set_spectrum(model);
-    }
-
     pub fn system_theme_changed(&mut self, dark: bool) {
         self.system_dark = dark;
         self.apply_theme();
@@ -145,7 +100,6 @@ impl App {
         self.show_selection();
         self.show_chapters();
         self.refresh_bookmark_edit();
-        self.show_sync();
     }
 
     /// Язык выбран в настройках: окно и тексты из Rust меняются сразу.

@@ -42,7 +42,8 @@ component ActionButton inherits Rectangle {
 // исполнитель и альбом; над полосой перемотки строка действий - «Закладки» (редактор),
 // «⋯» (меню трека, там же «О треке»), справа «Перемешать» и повтор; полоса со временем по краям, под ней главные
 // кнопки (назад, -10 с, играть, +10 с, вперёд) и громкость. Всё влезает в окно от 340 px. Фон - от акцента обложки сверху к тёмному,
-// внизу едва заметный эквалайзер. Сворачивается галочкой сверху или Esc.
+// внизу едва заметный эквалайзер. Сворачивается галочкой сверху или Esc. Обложку тянут влево -
+// следующий трек, вправо - предыдущий.
 export component NowPlaying inherits Rectangle {
     in property <image> cover;
     in property <bool> has-cover;
@@ -60,8 +61,6 @@ export component NowPlaying inherits Rectangle {
     in property <bool> can-play;
     in property <bool> has-track;
     in property <bool> playing;
-    // Обложка - вращающаяся пластинка (настройка «Вращать обложку»).
-    in property <bool> spin-cover;
     in property <bool> muted;
     in-out property <float> volume;
     in property <float> progress;
@@ -138,6 +137,46 @@ export component NowPlaying inherits Rectangle {
         if root.active {
             keys.focus();
         }
+    }
+
+    // Обложку тянут вбок - она едет за пальцем (`cover-drag`). Отпустили: бросили (`cover-speed`,
+    // px в мс по последним движениям) или утянули дальше четверти обложки - другой трек
+    // (влево - следующий, вправо - предыдущий), иначе обложка плавно встаёт на место.
+    // Свайп вниз ловит экран снаружи: вбок он касание не забирает, его берёт обложка.
+    property <length> cover-drag;
+    property <bool> cover-dragging;
+    animate cover-drag {
+        duration: root.cover-dragging ? 0ms : Motion.slide;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    property <float> cover-speed;
+    property <length> cover-last-x;
+    property <duration> cover-last-t;
+
+    // Отпустили обложку: `side` - её сторона.
+    function cover-released(side: length) {
+        // Палец постоял перед тем, как отпустить, - броска не было.
+        if animation-tick() - root.cover-last-t > 90ms {
+            root.cover-speed = 0;
+        }
+        let next = (root.cover-speed < -0.45 && root.cover-drag < -16px)
+            || (root.cover-speed < 0.3 && root.cover-drag < -side / 4);
+        let previous = (root.cover-speed > 0.45 && root.cover-drag > 16px)
+            || (root.cover-speed > -0.3 && root.cover-drag > side / 4);
+        let title = root.title;
+        let artist = root.artist;
+        if next {
+            root.next();
+        } else if previous {
+            root.previous();
+        }
+        // Трек сменился - новая обложка проявляется на месте (`swap-in`), старая не едет
+        // обратно. Тот же трек (он один в очереди) или не сменился - плавно на место.
+        if (next || previous) && (root.title != title || root.artist != artist) {
+            root.cover-drag = 0;
+        }
+        root.cover-dragging = false;
+        root.cover-drag = 0;
     }
 
     // В светлой теме цвет обложки - отдельным слоем: `tint` бывает прозрачным, а фон экрана
@@ -231,29 +270,56 @@ export component NowPlaying inherits Rectangle {
 
                 property <length> side: min(min(self.width - 24px, self.height - 16px), 440px);
 
-                // Новый трек: обложка проявляется и чуть подрастает до своего размера.
-                if cover-box.side >= 96px: Rectangle {
+                // Свайп вбок - только по самой обложке.
+                if cover-box.side >= 96px: SwipeGestureHandler {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
-                    width: cover-box.side * (0.94 + 0.06 * root.swap-in);
-                    height: self.width;
-                    opacity: root.swap-in;
-                    // Тень - по форме обложки: у пластинки круглая.
-                    border-radius: root.spin-cover ? self.width / 2 : 14px;
-                    background: Theme.ink(#24242b);
-                    drop-shadow-offset-y: 10px;
-                    drop-shadow-blur: 32px;
-                    drop-shadow-color: Theme.ink(#00000070);
+                    width: cover-box.side;
+                    height: cover-box.side;
+                    enabled: root.has-track;
+                    handle-swipe-left: true;
+                    handle-swipe-right: true;
+                    moved => {
+                        if !root.cover-dragging {
+                            root.cover-dragging = true;
+                            root.cover-speed = 0;
+                            root.cover-last-x = 0;
+                            root.cover-last-t = animation-tick();
+                        }
+                        root.cover-drag = self.current-position.x - self.pressed-position.x;
+                        if animation-tick() - root.cover-last-t >= 12ms {
+                            root.cover-speed = (root.cover-drag - root.cover-last-x) / 1px / ((animation-tick() - root.cover-last-t) / 1ms);
+                            root.cover-last-x = root.cover-drag;
+                            root.cover-last-t = animation-tick();
+                        }
+                    }
+                    swiped => {
+                        root.cover-released(cover-box.side);
+                    }
+                    cancelled => {
+                        root.cover-dragging = false;
+                        root.cover-drag = 0;
+                    }
 
-                    animate border-radius { duration: Motion.morph; easing: ease-in-out; }
+                    // Новый трек: обложка проявляется и чуть подрастает до своего размера.
+                    // Пока тянут - бледнеет к краю.
+                    Rectangle {
+                        x: (parent.width - self.width) / 2 + root.cover-drag;
+                        y: (parent.height - self.height) / 2;
+                        width: cover-box.side * (0.94 + 0.06 * root.swap-in);
+                        height: self.width;
+                        opacity: root.swap-in * (1 - 0.5 * min(1, abs(root.cover-drag / cover-box.side)));
+                        border-radius: 14px;
+                        background: Theme.ink(#24242b);
+                        drop-shadow-offset-y: 10px;
+                        drop-shadow-blur: 32px;
+                        drop-shadow-color: Theme.ink(#00000070);
 
-                    CoverArt {
-                        cover: root.cover;
-                        has-cover: root.has-cover;
-                        spin: root.spin-cover;
-                        playing: root.playing;
-                        radius: 14px;
-                        hole-color: Theme.ink(#16161a);
+                        CoverArt {
+                            cover: root.cover;
+                            has-cover: root.has-cover;
+                            radius: 14px;
+                        }
                     }
                 }
             }
