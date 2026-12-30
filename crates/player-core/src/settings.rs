@@ -46,7 +46,7 @@ pub struct Settings {
     pub volume: f32,
     /// Язык окна; по умолчанию - по локали системы.
     pub language: Language,
-    /// Эквалайзер звука (кнопка у «Перемешать»), таблица `[eq]`; входит в резервную копию.
+    /// Эквалайзер звука (кнопка у «Перемешать»), таблица `[eq]`.
     pub eq: EqSettings,
 }
 
@@ -81,26 +81,6 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Общее с другими устройствами из `shared`, своё у этого устройства - отсюда. Своё:
-    /// папка с музыкой, звуковая система и устройство, громкость, работа после закрытия окна.
-    /// Эквалайзер - общий (29.12.2026, просьба пользователя). Новое поле - общее, пока его не
-    /// добавили сюда.
-    pub fn with_shared(&self, shared: &Settings) -> Settings {
-        Settings {
-            music_dir: self.music_dir.clone(),
-            audio_system: self.audio_system,
-            audio_device: self.audio_device.clone(),
-            keep_playing_on_close: self.keep_playing_on_close,
-            volume: self.volume,
-            ..shared.clone()
-        }
-    }
-
-    /// Только общее с другими устройствами, своё - по умолчанию: это пишется в резервную копию.
-    pub fn shared(&self) -> Settings {
-        Settings::default().with_shared(self)
-    }
-
     /// Громкость для запуска: из файла, а если там ерунда (ноль, больше 100, не число) -
     /// по умолчанию.
     pub fn start_volume(&self) -> f32 {
@@ -332,33 +312,6 @@ mod tests {
         for key in ["watch_music_dir", "folder_playlists", "search_tabs", "spin_cover", "sync", "equalizer", "animations", "auto_backup"] {
             assert!(!written.contains(key), "{key}");
         }
-    }
-
-    #[test]
-    fn shared_part_keeps_device_own_fields_apart() {
-        let pc = Settings {
-            music_dir: Some(PathBuf::from("/home/u/Music")),
-            audio_system: AudioSystem::Jack,
-            volume: 30.0,
-            keep_playing_on_close: true,
-            shuffle: true,
-            theme: Theme::Light,
-            language: Language::En,
-            eq: EqSettings { on: true, preset: Preset::Bass, ..EqSettings::default() },
-            ..Settings::default()
-        };
-        let shared = pc.shared();
-        assert_eq!((shared.music_dir.as_ref(), shared.audio_system, shared.volume), (None, AudioSystem::Auto, DEFAULT_VOLUME));
-        assert!(!shared.keep_playing_on_close);
-        assert_eq!((shared.eq.on, shared.eq.preset), (true, Preset::Bass));
-        assert!(shared.shuffle && shared.theme == Theme::Light);
-
-        let phone = Settings { music_dir: Some(PathBuf::from("/storage/emulated/0/Music")), volume: 55.0, ..Settings::default() };
-        let merged = phone.with_shared(&shared);
-        assert_eq!(merged.music_dir, phone.music_dir);
-        assert_eq!((merged.volume, merged.audio_system, merged.keep_playing_on_close), (55.0, AudioSystem::Auto, false));
-        assert!(merged.shuffle && merged.language == Language::En);
-        assert_eq!(merged.eq, pc.eq);
     }
 
     #[test]

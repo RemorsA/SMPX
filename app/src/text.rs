@@ -1,9 +1,6 @@
 //! Тексты интерфейса: склонения (по-английски - единственное и множественное), время, пути с `~`.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
-
-use player_core::localtime;
 
 use crate::i18n::tr;
 
@@ -26,25 +23,6 @@ pub fn queries_label(count: usize) -> String {
 fn counted(count: usize, ru: [&'static str; 3], [one, many]: [&'static str; 2]) -> String {
     let word = tr(plural(count, ru), if count == 1 { one } else { many });
     format!("{count} {word}")
-}
-
-/// День: «сегодня», «вчера» или «24.12.2026» (по-английски - «2026-12-24»).
-pub fn day_label(time: SystemTime, now: SystemTime) -> String {
-    let (day, today) = (localtime::local(time), localtime::local(now));
-    if day.same_day(&today) {
-        return tr("сегодня", "today").to_owned();
-    }
-    let yesterday = now.checked_sub(Duration::from_secs(86_400)).map(localtime::local);
-    if yesterday.is_some_and(|yesterday| day.same_day(&yesterday)) {
-        return tr("вчера", "yesterday").to_owned();
-    }
-    tr(format!("{:02}.{:02}.{}", day.day, day.month, day.year), format!("{}-{:02}-{:02}", day.year, day.month, day.day))
-}
-
-/// День и время: «сегодня, 14:05» или «24.12.2026, 14:05».
-pub fn moment_label(time: SystemTime, now: SystemTime) -> String {
-    let local = localtime::local(time);
-    format!("{}, {:02}:{:02}", day_label(time, now), local.hour, local.minute)
 }
 
 /// Форма слова для числа: «один», «два-четыре», «пять и больше».
@@ -154,18 +132,6 @@ mod tests {
         assert_eq!(queries_label(1), "1 запрос");
         assert_eq!(queries_label(4), "4 запроса");
         assert_eq!(queries_label(11), "11 запросов");
-    }
-
-    #[test]
-    fn days_are_named_when_close() {
-        let now = SystemTime::now();
-        let day = Duration::from_secs(86_400);
-        assert_eq!(day_label(now, now), "сегодня");
-        assert_eq!(day_label(now - day, now), "вчера");
-        let old = day_label(now - day * 40, now);
-        assert_eq!(old.len(), "24.12.2026".len());
-        assert_eq!(old.matches('.').count(), 2);
-        assert!(moment_label(now, now).starts_with("сегодня, "));
     }
 
     #[test]

@@ -22,23 +22,6 @@ impl LocalTime {
         )
     }
 
-    /// Тот же день календаря.
-    pub fn same_day(&self, other: &Self) -> bool {
-        (self.year, self.month, self.day) == (other.year, other.month, other.day)
-    }
-
-    /// День недели: 1 - понедельник, 7 - воскресенье.
-    pub fn weekday(&self) -> u32 {
-        // Дни от 1970-01-01 (четверг) по дате (days_from_civil Говарда Хиннанта).
-        let (month, day) = (i64::from(self.month), i64::from(self.day));
-        let year = self.year - i64::from(month <= 2);
-        let era = year.div_euclid(400);
-        let yoe = year.rem_euclid(400);
-        let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-        let days = era * 146_097 + doe - 719_468;
-        u32::try_from((days + 3).rem_euclid(7) + 1).unwrap_or(1)
-    }
 }
 
 /// Местное время момента `time`.
@@ -99,21 +82,5 @@ mod tests {
         assert_eq!(utc(0).iso(), "1970-01-01T00:00:00");
         assert_eq!(utc(1_798_243_199).iso(), "2026-12-25T23:59:59");
         assert_eq!(utc(951_782_400).iso(), "2000-02-29T00:00:00");
-    }
-
-    #[test]
-    fn weekdays() {
-        // 1970-01-01 - четверг, 2026-12-25 - пятница, 2000-02-29 - вторник.
-        assert_eq!(utc(0).weekday(), 4);
-        assert_eq!(utc(1_798_243_199).weekday(), 5);
-        assert_eq!(utc(951_782_400).weekday(), 2);
-        assert_eq!(utc(1_798_243_199 + 2 * 86_400).weekday(), 7);
-        assert_eq!(utc(1_798_243_199 + 3 * 86_400).weekday(), 1);
-    }
-
-    #[test]
-    fn same_day_ignores_the_clock() {
-        assert!(utc(1_798_243_199).same_day(&utc(1_798_243_199 - 3600)));
-        assert!(!utc(1_798_243_199).same_day(&utc(1_798_243_199 + 1)));
     }
 }

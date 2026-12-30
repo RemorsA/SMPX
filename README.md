@@ -29,7 +29,6 @@ Written in Rust with a [Slint](https://slint.dev) UI: no web engine, no async ru
 - **Tag editor**, including cover art
 - **Interface color from the cover** of the playing track; dark and light themes
 - **Resumes** where you stopped, even after a restart
-- **Backup**: export settings, playlists and search history to a file and import them back. A backup from Linux imports on Android and the other way round
 - English and Russian
 - Formats: MP3, AAC / M4A, FLAC, Ogg Vorbis, WAV
 
@@ -99,7 +98,7 @@ To update, install a newer APK over the old one: the data stays.
 
 **Folders.** If the music folder has folders inside (`Music/Rock`, `Music/Soundtracks`), the main list shows them first, with the tracks lying in the music folder itself below. Click a folder to open it: its subfolders are shown the same way, then its tracks; play one, and the tracks of this folder become the queue. The arrow on the left of the search field goes up one folder. Opened folders do not go into the search history.
 
-**Equalizer.** The button with three sliders next to **Shuffle**: on the right of the time line under the seek bar, or on the **Now playing** screen. Pick a preset or drag the bands (±12 dB); moving a band turns the preset into **Custom**, a double click puts a band back to zero. The equalizer is built into the player, so it sounds the same on Linux and Android with any output, and a backup carries it to your other devices.
+**Equalizer.** The button with three sliders next to **Shuffle**: on the right of the time line under the seek bar, or on the **Now playing** screen. Pick a preset or drag the bands (±12 dB); moving a band turns the preset into **Custom**, a double click puts a band back to zero. The equalizer is built into the player, so it sounds the same on Linux and Android with any output.
 
 **Track menu.** Right-click a track or press **⋯**: artist and album links, **About track** (all tags, **Edit** to change them and the cover), **Bookmarks**, **Add to playlist**, **Select** (several tracks at once) and **Delete track** (to the trash on Linux).
 
@@ -112,8 +111,6 @@ Don’t Look Any Further by Dennis Edwards (1984)
 [0:07:03]
 Caribbean Queen by Billy Ocean (1984)
 ```
-
-**Backup.** **Settings** → **BACKUP**. **Export** saves settings, playlists and search history to `smpx-backup-YYYY-MM-DD_hh-mm.toml` in the folder you pick; **Import** takes such a file and, after a confirmation, replaces the data here with it. Files from auto backup (`smpx-backup.toml`) and from older versions import too; favorites and play counts in them are skipped. Backups are interchangeable: a file from a computer imports on a phone and the other way round, track paths follow each device's music folder. Device-own settings (music folder, volume, sound output) are not in the backup.
 
 **Playing with the window closed.** **Settings** → **SOUND** → **Keep playing after the window is closed**. On Linux the player keeps going in the background and stays in the desktop media panel; on Android it keeps playing after the app is swiped away from recent apps.
 

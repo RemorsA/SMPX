@@ -601,24 +601,13 @@ component FolderRow inherits Rectangle {
     }
 }
 
-// Строка окна выбора: папка или файл резервной копии.
-export struct FolderEntry {
-    name: string,
-    file: bool,
-}
-
-// Своё окно выбора папки или файла (Android: «Выбрать…» и «Импорт», «Экспорт» в настройках):
-// подпапки показанной папки, щелчок - войти, «Наверх», Esc и «Назад» - к родителю, «Выбрать эту
-// папку» - показанная; при выборе файла (`files`) - ещё файлы, щелчок по файлу выбирает его.
+// Своё окно выбора папки с музыкой (Android, «Выбрать…» в настройках): подпапки показанной
+// папки, щелчок - войти, «Наверх», Esc и «Назад» - к родителю, «Выбрать эту папку» - показанная.
 // Строки читает Rust (`folders_ui.rs`); верхний уровень - памяти (телефон, карты), если их несколько.
 export component FolderPanel inherits DialogOverlay {
-    // «Папка с музыкой», «Куда экспортировать», «Файл резервной копии».
-    in property <string> title;
     // «Память телефона / Music»; в списке памятей пусто.
     in property <string> place;
-    in property <[FolderEntry]> folders;
-    // Выбирается файл: кнопки «Выбрать эту папку» нет.
-    in property <bool> files;
+    in property <[string]> folders;
     in property <bool> can-up;
     in property <bool> can-choose;
     // Вместо пустого списка: «Папок нет», «Нет доступа к этой папке».
@@ -679,7 +668,7 @@ export component FolderPanel inherits DialogOverlay {
                 padding: Dialog.padding;
                 padding-top: Dialog.padding-top;
                 padding-bottom: 10px;
-                title: root.title;
+                title: @tr("Папка с музыкой");
                 close => {
                     root.close();
                 }
@@ -748,8 +737,8 @@ export component FolderPanel inherits DialogOverlay {
                         FolderRow {
                             x: Dialog.list-inset;
                             width: parent.width - 2 * Dialog.list-inset;
-                            text: entry.name;
-                            icon: entry.file ? LineIcons.file : LineIcons.folder;
+                            text: entry;
+                            icon: LineIcons.folder;
                             cursor: index == root.cursor;
                             clicked => {
                                 root.enter(index);
@@ -774,7 +763,7 @@ export component FolderPanel inherits DialogOverlay {
 
                 // В списке памятей выбирать нечего; нечитаемую папку - нельзя (бледная серая:
                 // бледная белая на светлом акценте не читается).
-                if root.place != "" && !root.files: TextButton {
+                if root.place != "": TextButton {
                     text: @tr("Выбрать эту папку");
                     primary: root.can-choose;
                     enabled: root.can-choose;

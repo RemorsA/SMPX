@@ -1,51 +1,29 @@
-//! Выбор папки или файла: «Выбрать…» папки с музыкой, «Импорт» и «Экспорт» в настройках (`PickFor`). На Linux - окно системы (портал) в своём потоке, на
-//! Android (`dialogs::OWN_FOLDER_PICKER`) - своё окно плеера `FolderPanel`: системное окно памяти
-//! Android на телефоне пользователя показывало пустые папки (29.12.2026), а доступ ко всем
-//! файлам у плеера есть: содержимое папок читается напрямую, в фоне. Верхний уровень - памяти
+//! Выбор папки с музыкой («Выбрать…» в настройках). На Linux - окно системы (портал) в своём
+//! потоке, на Android (`dialogs::OWN_FOLDER_PICKER`) - своё окно плеера `FolderPanel`: системное
+//! окно памяти Android на телефоне пользователя показывало пустые папки (29.12.2026), а доступ ко
+//! всем файлам у плеера есть: подпапки читаются напрямую, в фоне. Верхний уровень - памяти
 //! (`dialogs::storage`): память телефона и карты; памяти одна - выше её корня окно не поднимается.
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use player_core::folders::{self, Entry};
+use player_core::folders;
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::app::App;
 use crate::i18n::tr;
+use crate::in_main_thread;
 use crate::platform::{Storage, dialogs};
-use crate::{FolderEntry, in_main_thread};
-
-/// Что выбирают.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum PickFor {
-    #[default]
-    MusicDir,
-    /// Папку, куда экспортировать резервную копию.
-    Export,
-    /// Файл резервной копии для импорта.
-    Import,
-}
-
-impl PickFor {
-    fn title(self) -> &'static str {
-        match self {
-            PickFor::MusicDir => tr("Папка с музыкой", "Music folder"),
-            PickFor::Export => tr("Куда экспортировать", "Export to"),
-            PickFor::Import => tr("Файл резервной копии", "Backup file"),
-        }
-    }
-}
 
 /// Что показано в окне выбора.
 #[derive(Default)]
 pub struct FolderBrowser {
-    purpose: PickFor,
     storage: Vec<Storage>,
     /// Показанная папка; `None` - список памятей.
     dir: Option<PathBuf>,
-    /// Строки окна по порядку: содержимое показанной папки или подписи памятей.
-    entries: Vec<Entry>,
+    /// Строки окна по порядку: подпапки показанной папки или подписи памятей.
+    entries: Vec<String>,
     /// Номер чтения папки: ответ прежнего не заменит новый.
     generation: u64,
 }
@@ -57,84 +35,54 @@ impl FolderBrowser {
 }
 
 impl App {
-    /// Выбрать папку или файл. Нет доступа к файлам (Android) - сначала просит его, выбор
-    /// откроется, когда дадут (`pick_after_access`).
-    pub fn pick(&mut self, purpose: PickFor) {
+    /// «Выбрать…» у папки с музыкой: окно системы или своё, дальше тот же путь, что у ручного
+    /// ввода: проверка, сохранение, скан. Нет доступа к файлам (Android) - сначала просит его,
+    /// выбор откроется, когда дадут (`pick_after_access`).
+    pub fn pick_folder(&mut self) {
         if !self.check_file_access() {
-            self.pick_after_access = Some(purpose);
+            self.pick_after_access = true;
             self.request_file_access();
             return;
         }
         if dialogs::OWN_FOLDER_PICKER {
-            self.open_folder_picker(purpose);
+            self.open_folder_picker();
             return;
         }
-        // Окно системы блокирует: в своём потоке.
-        self.set_picking(purpose, true);
-        let start = self.pick_start();
+        // Окно системы блокирует: в своём потоке; пока открыто, «Выбрать…» ждёт.
+        self.ui.set_picking_folder(true);
+        let start = self.settings.music_dir.clone();
         thread::spawn(move || {
-            let title = purpose.title();
-            let picked = match purpose {
-                PickFor::Import => dialogs::pick_file(title, start.as_deref(), (tr("Резервная копия", "Backup"), &["toml"])),
-                _ => dialogs::pick_folder(title, start.as_deref()),
-            };
+            let picked = dialogs::pick_folder(tr("Папка с музыкой", "Music folder"), start.as_deref());
             in_main_thread(move |app| {
-                app.set_picking(purpose, false);
-                app.picked(purpose, picked);
+                app.ui.set_picking_folder(false);
+                app.picked(picked);
             });
         });
     }
 
-    /// Пока открыто окно системы, кнопка, которая его открыла, ждёт.
-    fn set_picking(&self, purpose: PickFor, on: bool) {
-        match purpose {
-            PickFor::MusicDir => self.ui.set_picking_folder(on),
-            PickFor::Export | PickFor::Import => self.ui.set_backup_busy(on),
-        }
-    }
-
-    /// Где открыть выбор: в папке с музыкой.
-    fn pick_start(&self) -> Option<PathBuf> {
-        self.settings.music_dir.clone()
-    }
-
     /// Выбрано; `None` - закрыли, ничего не выбрав.
-    pub(crate) fn picked(&mut self, purpose: PickFor, path: Option<PathBuf>) {
-        match (purpose, path) {
-            (PickFor::MusicDir, Some(dir)) => self.set_music_dir(&dir.to_string_lossy()),
-            (PickFor::Export, Some(dir)) => self.export_backup(&dir),
-            (PickFor::Import, Some(file)) => self.read_import(file),
-            (_, None) => {}
+    fn picked(&mut self, dir: Option<PathBuf>) {
+        if let Some(dir) = dir {
+            self.set_music_dir(&dir.to_string_lossy());
         }
     }
 
     /// Открыть своё окно в папке с музыкой, если она в одной из памятей, иначе в Music памяти
     /// телефона.
-    pub fn open_folder_picker(&mut self, purpose: PickFor) {
-        self.folders.purpose = purpose;
+    pub fn open_folder_picker(&mut self) {
         self.folders.storage = dialogs::storage();
         self.folders.dir = None;
         self.folders.entries.clear();
-        let start = start_folder(&self.folders.storage, self.pick_start().as_deref());
-        self.ui.set_folders_title(purpose.title().into());
-        self.ui.set_folders_files(purpose == PickFor::Import);
+        let start = start_folder(&self.folders.storage, self.settings.music_dir.as_deref());
         self.ui.set_folders_open(true);
         self.show_folder(start);
     }
 
-    /// Строка окна: войти в подпапку или в память, выбрать файл.
+    /// Строка окна: войти в подпапку или в память.
     pub fn folder_entered(&mut self, index: usize) {
         let next = match &self.folders.dir {
             None => self.folders.storage.get(index).map(|storage| storage.root.clone()),
-            Some(dir) => match self.folders.entries.get(index) {
-                Some(entry) if entry.file => {
-                    let file = dir.join(&entry.name);
-                    self.ui.set_folders_open(false);
-                    self.picked(self.folders.purpose, Some(file));
-                    return;
-                }
-                entry => entry.map(|entry| dir.join(&entry.name)),
-            },
+            Some(dir) => self.folders.entries.get(index).map(|name| dir.join(name)),
         };
         if next.is_some() {
             self.show_folder(next);
@@ -161,43 +109,31 @@ impl App {
             return;
         };
         self.ui.set_folders_open(false);
-        self.picked(self.folders.purpose, Some(dir));
-    }
-
-    /// Окно закрыли, ничего не выбрав.
-    pub fn folders_closed(&mut self) {
-        self.picked(self.folders.purpose, None);
+        self.picked(Some(dir));
     }
 
     fn show_folder(&mut self, dir: Option<PathBuf>) {
         self.folders.generation = self.folders.generation.wrapping_add(1);
         let Some(dir) = dir else {
-            let entries = self.folders.storage.iter().map(|storage| Entry { name: storage.label.clone(), file: false }).collect();
+            let entries = self.folders.storage.iter().map(|storage| storage.label.clone()).collect();
             let note = if self.folders.storage.is_empty() { tr("Память не найдена", "No storage found") } else { "" };
             self.show_listing(None, entries, note);
             return;
         };
         let generation = self.folders.generation;
-        let purpose = self.folders.purpose;
         thread::spawn(move || {
-            // Файлы - только для импорта.
-            let files = (purpose == PickFor::Import).then_some("toml");
-            let listed = folders::entries(&dir, files);
+            let listed = folders::subfolders(&dir);
             in_main_thread(move |app| app.folder_listed(generation, dir, listed));
         });
     }
 
-    fn folder_listed(&mut self, generation: u64, dir: PathBuf, listed: io::Result<Vec<Entry>>) {
+    fn folder_listed(&mut self, generation: u64, dir: PathBuf, listed: io::Result<Vec<String>>) {
         if generation != self.folders.generation {
             return;
         }
-        let empty = match self.folders.purpose {
-            PickFor::Import => tr("Нет папок и файлов .toml", "No folders or .toml files"),
-            _ => tr("Папок нет", "No folders"),
-        };
         // Нечитаемую папку не выбрать (`readable`): скан в ней ничего не найдёт.
         let (names, note, readable) = match listed {
-            Ok(names) if names.is_empty() => (names, empty, true),
+            Ok(names) if names.is_empty() => (names, tr("Папок нет", "No folders"), true),
             Ok(names) => (names, "", true),
             Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
                 (Vec::new(), tr("Нет доступа к этой папке", "No access to this folder"), false)
@@ -211,7 +147,7 @@ impl App {
     }
 
     /// Строки, место и кнопки окна - разом, чтобы строки не разошлись с папкой.
-    fn show_listing(&mut self, dir: Option<(PathBuf, bool)>, entries: Vec<Entry>, note: &str) {
+    fn show_listing(&mut self, dir: Option<(PathBuf, bool)>, entries: Vec<String>, note: &str) {
         let (place, can_up, can_choose) = match &dir {
             None => (String::new(), false, false),
             Some((dir, readable)) => (
@@ -220,8 +156,7 @@ impl App {
                 *readable,
             ),
         };
-        let rows: Vec<FolderEntry> =
-            entries.iter().map(|entry| FolderEntry { name: SharedString::from(&entry.name), file: entry.file }).collect();
+        let rows: Vec<SharedString> = entries.iter().map(SharedString::from).collect();
         self.folders.dir = dir.map(|(dir, _)| dir);
         self.folders.entries = entries;
         self.ui.set_folders(ModelRc::new(VecModel::from(rows)));

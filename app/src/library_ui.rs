@@ -11,7 +11,6 @@ use player_core::watch::{self, FolderWatcher};
 use slint::SharedString;
 
 use crate::app::App;
-use crate::folders_ui::PickFor;
 use crate::i18n::tr;
 use crate::platform;
 use crate::{SortBy, SortChoice, in_main_thread, text, with_app};
@@ -44,12 +43,6 @@ impl App {
         self.apply_library();
     }
 
-    /// «Выбрать…» у папки с музыкой: окно системы или своё (`folders_ui`), дальше тот же путь,
-    /// что у ручного ввода: проверка, сохранение, скан.
-    pub fn pick_folder(&mut self) {
-        self.pick(PickFor::MusicDir);
-    }
-
     /// Есть ли доступ к файлам с музыкой (на Android - «Доступ ко всем файлам»). Нет - окно
     /// просит его вместо списка (`needs-file-access`).
     pub fn check_file_access(&mut self) -> bool {
@@ -61,7 +54,7 @@ impl App {
     /// Кнопка «Разрешить доступ»: экран системы, затем раз в секунду - не дали ли доступ.
     pub fn request_file_access(&mut self) {
         if !platform::request_file_access() {
-            self.pick_after_access = None;
+            self.pick_after_access = false;
             self.notify(tr("Не открылись настройки доступа к файлам", "Could not open the file access settings"));
             return;
         }
@@ -76,12 +69,12 @@ impl App {
         if platform::file_access() {
             self.access_timer.stop();
             self.apply_library();
-            if let Some(purpose) = self.pick_after_access.take() {
-                self.pick(purpose);
+            if std::mem::take(&mut self.pick_after_access) {
+                self.pick_folder();
             }
         } else if self.access_polls >= ACCESS_POLLS {
             self.access_timer.stop();
-            self.pick_after_access = None;
+            self.pick_after_access = false;
         }
     }
 

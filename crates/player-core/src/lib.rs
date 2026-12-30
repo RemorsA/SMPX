@@ -1,6 +1,5 @@
 pub mod accent;
 pub mod added;
-pub mod backup;
 pub mod bookmarks;
 pub mod browse;
 pub mod cover;
@@ -17,7 +16,6 @@ pub mod resume;
 pub mod search;
 pub mod settings;
 pub mod spectrum;
-pub mod sync;
 mod store;
 pub mod tag_edit;
 pub mod tags;

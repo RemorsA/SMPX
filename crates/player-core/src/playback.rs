@@ -331,8 +331,7 @@ impl AudioSystem {
         }
     }
 
-    /// На Android выбирать нечего: один AAudio. Система из настроек Linux (пришла с резервной
-    /// копией) там значит «как в системе».
+    /// На Android выбирать нечего: один AAudio. Любая система из настроек там значит «как в системе».
     #[cfg(target_os = "android")]
     fn host(self) -> Option<HostId> {
         None

@@ -41,8 +41,6 @@ pub enum Confirm {
     Delete,
     /// Очистка истории поиска.
     ClearHistory,
-    /// Импорт резервной копии `App::import`.
-    Import,
 }
 
 pub struct App {
@@ -216,15 +214,13 @@ pub struct App {
     /// Идёт правка тегов в окне «О треке».
     pub edit: Option<EditState>,
 
-    /// Прочитанная резервная копия: ждёт ответа «Импортировать?».
-    pub import: Option<crate::backup_ui::Import>,
     /// Android: после «Разрешить доступ» раз в секунду - не дали ли доступ к файлам
     /// (экран системы ответа не присылает); `access_polls` - сколько раз уже спросили.
     pub access_timer: Timer,
     pub access_polls: u32,
-    /// «Выбрать…», «Импорт» или «Экспорт» ждут доступа к файлам: дадут - открыть выбор.
-    pub pick_after_access: Option<crate::folders_ui::PickFor>,
-    /// Своё окно выбора папки или файла (Android): что в нём открыто.
+    /// «Выбрать…» ждёт доступа к файлам: дадут - открыть выбор папки.
+    pub pick_after_access: bool,
+    /// Своё окно выбора папки (Android): что в нём открыто.
     pub folders: crate::folders_ui::FolderBrowser,
     /// Android: когда был первый «Назад» на главном экране (сообщение «Повторите…» видно,
     /// второй «Назад» в это время уводит приложение в фон).
@@ -358,10 +354,9 @@ impl App {
             info_path: None,
             info_tags: None,
             edit: None,
-            import: None,
             access_timer: Timer::default(),
             access_polls: 0,
-            pick_after_access: None,
+            pick_after_access: false,
             folders: Default::default(),
             back_pressed_at: None,
         }

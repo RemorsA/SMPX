@@ -351,12 +351,6 @@ export component SettingsPanel inherits Rectangle {
     callback sync();
     callback pick-folder();
     callback folder-entered(string);
-    // «РЕЗЕРВНАЯ КОПИЯ»: импорт и экспорт (`backup-busy` - идёт выбор или запись, `backup-status` -
-    // чем кончилось).
-    in property <bool> backup-busy;
-    in property <string> backup-status;
-    callback export-backup();
-    callback import-backup();
 
     property <bool> narrow: root.width < 520px;
     // Выбранной системы нет на машине (нет сервера, нет libjack): звук идёт как в системе.
@@ -406,7 +400,7 @@ export component SettingsPanel inherits Rectangle {
         { title: @tr("Меню, сортировка, закладки, плейлисты"), items: [
             { keys: "↑ / ↓, Enter", action: @tr("Выбрать пункт") },
             { keys: "← / →", action: @tr("Сортировка: по возрастанию / по убыванию") },
-            { keys: "Enter", action: @tr("Подтверждение: в корзину, очистить историю, импортировать") },
+            { keys: "Enter", action: @tr("Подтверждение: в корзину, очистить историю") },
         ] },
     ];
 
@@ -695,51 +689,6 @@ export component SettingsPanel inherits Rectangle {
                             dark-text: root.accent-dark-text;
                             toggled(on) => {
                                 root.keep-playing-toggled(on);
-                            }
-                        }
-
-                        Rectangle {
-                            height: 4px;
-                        }
-
-                        SectionTitle {
-                            text: @tr("РЕЗЕРВНАЯ КОПИЯ");
-                        }
-
-                        VerticalLayout {
-                            spacing: 6px;
-
-                            HorizontalLayout {
-                                spacing: 8px;
-
-                                TextButton {
-                                    horizontal-stretch: 1;
-                                    height: 36px;
-                                    border-radius: 10px;
-                                    text: @tr("Импорт");
-                                    enabled: !root.backup-busy;
-                                    clicked => {
-                                        root.import-backup();
-                                    }
-                                }
-
-                                TextButton {
-                                    horizontal-stretch: 1;
-                                    height: 36px;
-                                    border-radius: 10px;
-                                    text: @tr("Экспорт");
-                                    enabled: !root.backup-busy;
-                                    clicked => {
-                                        root.export-backup();
-                                    }
-                                }
-                            }
-
-                            if root.backup-status != "": Text {
-                                text: root.backup-status;
-                                font-size: 12px * Theme.font-scale;
-                                color: Theme.ink(#a8a8b2);
-                                wrap: word-wrap;
                             }
                         }
 

@@ -4,7 +4,6 @@
 
 mod app;
 mod background;
-mod backup_ui;
 mod bookmarks_ui;
 mod folders_ui;
 mod i18n;
@@ -203,9 +202,6 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     ui.on_folders_choose(|| {
         with_app(App::folder_chosen);
     });
-    ui.on_folders_closed(|| {
-        with_app(App::folders_closed);
-    });
     ui.on_request_file_access(|| {
         with_app(App::request_file_access);
     });
@@ -293,12 +289,6 @@ pub fn start_with(ui: &AppWindow, system_dark: impl FnOnce() -> Option<bool>, ha
     });
     ui.on_open_current_menu(|| {
         with_app(App::open_current_menu);
-    });
-    ui.on_export_backup(|| {
-        with_app(|app| app.pick(folders_ui::PickFor::Export));
-    });
-    ui.on_import_backup(|| {
-        with_app(|app| app.pick(folders_ui::PickFor::Import));
     });
     ui.on_search_opened(|| {
         with_app(App::search_opened);

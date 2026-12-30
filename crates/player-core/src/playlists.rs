@@ -99,19 +99,9 @@ pub fn indices(tracks: &[Track], paths: &[PathBuf]) -> Vec<usize> {
     paths.iter().filter_map(|path| by_path.get(path.as_path()).copied()).collect()
 }
 
-/// Файл плейлиста (резервная копия читает и пишет его напрямую).
-pub fn path(dir: &Path, name: &str) -> PathBuf {
-    file(dir, name)
-}
-
 /// Удаляет файл плейлиста (треки не трогает).
 pub fn delete(dir: &Path, name: &str) -> io::Result<()> {
     fs::remove_file(file(dir, name))
-}
-
-/// Пишет плейлист целиком (импорт копии заменяет им прежний).
-pub fn write(dir: &Path, name: &str, paths: &[PathBuf]) -> io::Result<()> {
-    save(dir, name, paths)
 }
 
 fn save(dir: &Path, name: &str, paths: &[PathBuf]) -> io::Result<()> {

@@ -378,7 +378,6 @@ impl App {
         match self.confirm {
             Confirm::Delete => self.confirm_delete(),
             Confirm::ClearHistory => self.search_clear_history(),
-            Confirm::Import => self.confirm_import(),
         }
     }
 

@@ -1,20 +1,12 @@
-//! Содержимое одной папки - для своего окна выбора папки и файла (Android).
+//! Подпапки одной папки - для своего окна выбора папки с музыкой (Android).
 
 use std::fs;
 use std::io;
 use std::path::Path;
 
-/// Строка окна выбора: подпапка или файл.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entry {
-    pub name: String,
-    pub file: bool,
-}
-
-/// Подпапки `dir`, за ними - с `files` - файлы с этим расширением (`"toml"`), всё по алфавиту
-/// без учёта регистра. Скрытые (с точки) и имена не в UTF-8 пропускаются. Ссылка на папку
-/// считается папкой.
-pub fn entries(dir: &Path, files: Option<&str>) -> io::Result<Vec<Entry>> {
+/// Подпапки `dir` по алфавиту без учёта регистра. Скрытые (с точки) и имена не в UTF-8
+/// пропускаются. Ссылка на папку считается папкой.
+pub fn subfolders(dir: &Path) -> io::Result<Vec<String>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(dir)? {
         let Ok(entry) = entry else {
@@ -31,24 +23,17 @@ pub fn entries(dir: &Path, files: Option<&str>) -> io::Result<Vec<Entry>> {
             Ok(kind) => kind.is_dir(),
             Err(_) => false,
         };
-        let wanted_file = !folder
-            && files.is_some_and(|ext| Path::new(&name).extension().is_some_and(|own| own.eq_ignore_ascii_case(ext)))
-            && entry.path().is_file();
-        if folder || wanted_file {
-            found.push(Entry { name, file: wanted_file });
+        if folder {
+            found.push(name);
         }
     }
-    found.sort_by_cached_key(|entry| (entry.file, entry.name.to_lowercase(), entry.name.clone()));
+    found.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
     Ok(found)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn names(entries: &[Entry]) -> Vec<(&str, bool)> {
-        entries.iter().map(|entry| (entry.name.as_str(), entry.file)).collect()
-    }
 
     #[test]
     fn lists_only_visible_folders_in_alphabetical_order() {
@@ -61,29 +46,17 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(dir.path().join("music"), dir.path().join("Link")).unwrap();
 
-        let found = entries(dir.path(), None).unwrap();
-        let mut expected = vec![("ambient", false), ("Books", false), ("music", false)];
+        let found = subfolders(dir.path()).unwrap();
+        let mut expected = vec!["ambient", "Books", "music"];
         if cfg!(unix) {
-            expected.insert(2, ("Link", false));
+            expected.insert(2, "Link");
         }
-        assert_eq!(names(&found), expected);
-    }
-
-    #[test]
-    fn files_come_after_folders() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::create_dir(dir.path().join("a.toml")).unwrap();
-        fs::create_dir(dir.path().join("Backups")).unwrap();
-        for name in ["Z.TOML", "b.toml", ".hidden.toml", "song.mp3", "toml"] {
-            fs::write(dir.path().join(name), b"").unwrap();
-        }
-        let found = entries(dir.path(), Some("toml")).unwrap();
-        assert_eq!(names(&found), [("a.toml", false), ("Backups", false), ("b.toml", true), ("Z.TOML", true)]);
+        assert_eq!(found, expected);
     }
 
     #[test]
     fn missing_folder_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(entries(&dir.path().join("none"), None).is_err());
+        assert!(subfolders(&dir.path().join("none")).is_err());
     }
 }

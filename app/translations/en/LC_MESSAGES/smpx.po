@@ -7,27 +7,27 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: app-window.slint:83
+#: app-window.slint:82
 msgid "В корзину"
 msgstr "Move to trash"
 
-#: app-window.slint:776
+#: app-window.slint:771
 msgid "Нужен доступ к файлам"
 msgstr "File access needed"
 
-#: app-window.slint:784
+#: app-window.slint:779
 msgid "Плеер читает музыку прямо из памяти телефона. Разрешите ему доступ ко всем файлам и вернитесь сюда."
 msgstr "The player reads music straight from the phone storage. Allow it to access all files and come back here."
 
-#: app-window.slint:798
+#: app-window.slint:793
 msgid "Разрешить доступ"
 msgstr "Allow access"
 
-#: app-window.slint:815
+#: app-window.slint:810
 msgid "Папка с музыкой не выбрана"
 msgstr "No music folder chosen"
 
-#: app-window.slint:827
+#: app-window.slint:822
 msgid "Открыть настройки"
 msgstr "Open settings"
 
@@ -127,31 +127,35 @@ msgstr "Descending"
 msgid "Удалить"
 msgstr "Delete"
 
-#: dialogs.slint:708
+#: dialogs.slint:671
+msgid "Папка с музыкой"
+msgstr "Music folder"
+
+#: dialogs.slint:697
 msgid "Наверх"
 msgstr "Up"
 
-#: dialogs.slint:778
+#: dialogs.slint:767
 msgid "Выбрать эту папку"
 msgstr "Choose this folder"
 
-#: dialogs.slint:827
+#: dialogs.slint:816
 msgid "Новый плейлист"
 msgstr "New playlist"
 
-#: dialogs.slint:852
+#: dialogs.slint:841
 msgid "Название плейлиста"
 msgstr "Playlist name"
 
-#: dialogs.slint:862
+#: dialogs.slint:851
 msgid "Создать"
 msgstr "Create"
 
-#: dialogs.slint:938
+#: dialogs.slint:927
 msgid "уже здесь · {}"
 msgstr "already here · {}"
 
-#: dialogs.slint:1024
+#: dialogs.slint:1013
 msgid "Плейлистов пока нет: создайте первый."
 msgstr "No playlists yet: create the first one."
 
@@ -211,23 +215,23 @@ msgstr "Off"
 msgid "Сбросить"
 msgstr "Reset"
 
-#: now-playing.slint:243
+#: now-playing.slint:285
 msgid "Свернуть (Esc)"
 msgstr "Collapse (Esc)"
 
-#: now-playing.slint:252
+#: now-playing.slint:294
 msgid "Сейчас играет"
 msgstr "Now playing"
 
-#: now-playing.slint:336
+#: now-playing.slint:369
 msgid "Ничего не играет"
 msgstr "Nothing is playing"
 
-#: now-playing.slint:357
+#: now-playing.slint:390
 msgid "Выбери трек в списке"
 msgstr "Pick a track in the list"
 
-#: now-playing.slint:394
+#: now-playing.slint:427
 msgid "Закладки трека: пока нет"
 msgstr "Track bookmarks: none yet"
 
@@ -315,311 +319,295 @@ msgstr "Choose…"
 msgid "Синхронизировать: перечитать папку и теги"
 msgstr "Sync: read the folder and tags again"
 
-#: settings.slint:370
+#: settings.slint:364
 msgid "Авто"
 msgstr "Auto"
 
-#: settings.slint:379
+#: settings.slint:373
 msgid "Пробел"
 msgstr "Space"
 
-#: settings.slint:379
+#: settings.slint:373
 msgid "Играть / пауза"
 msgstr "Play / pause"
 
-#: settings.slint:380
+#: settings.slint:374
 msgid "Назад / вперёд на 10 секунд"
 msgstr "Back / forward 10 seconds"
 
-#: settings.slint:381
+#: settings.slint:375
 msgid "Предыдущий / следующий трек"
 msgstr "Previous / next track"
 
-#: settings.slint:382
+#: settings.slint:376
 msgid "Громче / тише"
 msgstr "Louder / quieter"
 
-#: settings.slint:383
+#: settings.slint:377
 msgid "Без звука"
 msgstr "Mute"
 
-#: settings.slint:384
+#: settings.slint:378
 msgid "Повтор: очередь, трек, остановка после трека, выключен"
 msgstr "Repeat: queue, track, stop after track, off"
 
-#: settings.slint:385
+#: settings.slint:379
 msgid "Перемешать: включить или выключить"
 msgstr "Shuffle: on or off"
 
-#: settings.slint:386
+#: settings.slint:380
 msgid "О треке, который играет"
 msgstr "About the playing track"
 
-#: settings.slint:388
+#: settings.slint:382
 msgid "Настройки"
 msgstr "Settings"
 
-#: settings.slint:389
+#: settings.slint:383
 msgid "Закрыть окно, выйти из выбора, свернуть «Сейчас играет»"
 msgstr "Close a window, leave selection, collapse “Now playing”"
 
-#: settings.slint:391
+#: settings.slint:385
 msgid "Список треков"
 msgstr "Track list"
 
-#: settings.slint:392
+#: settings.slint:386
 msgid "По строкам: первое нажатие показывает рамку"
 msgstr "By rows: the first press shows the frame"
 
-#: settings.slint:393
+#: settings.slint:387
 msgid "На страницу"
 msgstr "By page"
 
-#: settings.slint:394
+#: settings.slint:388
 msgid "К первому / последнему треку"
 msgstr "To the first / last track"
 
-#: settings.slint:395
+#: settings.slint:389
 msgid "Включить трек или открыть папку; в режиме выбора - отметить"
 msgstr "Play the track or open the folder; in selection mode - mark it"
 
-#: settings.slint:396
+#: settings.slint:390
 msgid "Меню трека"
 msgstr "Track menu"
 
-#: settings.slint:397
+#: settings.slint:391
 msgid "Удалить трек (или выбранные) - с подтверждением"
 msgstr "Delete the track (or the selected ones), with confirmation"
 
-#: settings.slint:398
+#: settings.slint:392
 msgid "Выбрать все / снять выбор"
 msgstr "Select all / clear selection"
 
-#: settings.slint:399
+#: settings.slint:393
 msgid "Назад: в папку выше или ко всей библиотеке"
 msgstr "Back: to the parent folder or the whole library"
 
-#: settings.slint:401
+#: settings.slint:395
 msgid "Окно поиска"
 msgstr "Search window"
 
-#: settings.slint:402
+#: settings.slint:396
 msgid "Строки вкладки, не выходя из поля"
 msgstr "Tab rows without leaving the field"
 
-#: settings.slint:403
+#: settings.slint:397
 msgid "Следующая / предыдущая вкладка"
 msgstr "Next / previous tab"
 
-#: settings.slint:404
+#: settings.slint:398
 msgid "Убрать запрос из истории"
 msgstr "Remove the query from history"
 
-#: settings.slint:406
+#: settings.slint:400
 msgid "Меню, сортировка, закладки, плейлисты"
 msgstr "Menu, sorting, bookmarks, playlists"
 
-#: settings.slint:407
+#: settings.slint:401
 msgid "Выбрать пункт"
 msgstr "Choose an item"
 
-#: settings.slint:408
+#: settings.slint:402
 msgid "Сортировка: по возрастанию / по убыванию"
 msgstr "Sorting: ascending / descending"
 
-#: settings.slint:409
-msgid "Подтверждение: в корзину, очистить историю, импортировать"
-msgstr "Confirmation: move to trash, clear history, import"
+#: settings.slint:403
+msgid "Подтверждение: в корзину, очистить историю"
+msgstr "Confirmation: move to trash, clear history"
 
-#: settings.slint:489
+#: settings.slint:483
 msgid "БИБЛИОТЕКА"
 msgstr "LIBRARY"
 
-#: settings.slint:496
-msgid "Папка с музыкой"
-msgstr "Music folder"
-
-#: settings.slint:506
+#: settings.slint:500
 msgid "Папка не выбрана"
 msgstr "No folder chosen"
 
-#: settings.slint:554
+#: settings.slint:548
 msgid "Путь можно вставить вручную и нажать Enter"
 msgstr "You can paste a path and press Enter"
 
-#: settings.slint:574
+#: settings.slint:568
 msgid "ОФОРМЛЕНИЕ"
 msgstr "APPEARANCE"
 
-#: settings.slint:578
+#: settings.slint:572
 msgid "Тема"
 msgstr "Theme"
 
-#: settings.slint:579
+#: settings.slint:573
 msgid "«Как в системе» - как тема телефона"
 msgstr "“As in system” follows the phone theme"
 
-#: settings.slint:579
+#: settings.slint:573
 msgid "«Как в системе» - как тема рабочего стола"
 msgstr "“As in system” follows the desktop theme"
 
-#: settings.slint:580
+#: settings.slint:574
 msgid "Как в системе"
 msgstr "As in system"
 
-#: settings.slint:580
+#: settings.slint:574
 msgid "Тёмная"
 msgstr "Dark"
 
-#: settings.slint:580
+#: settings.slint:574
 msgid "Светлая"
 msgstr "Light"
 
-#: settings.slint:589
+#: settings.slint:583
 msgid "Язык"
 msgstr "Language"
 
-#: settings.slint:590
+#: settings.slint:584
 msgid "«Авто» - как язык системы"
 msgstr "“Auto” follows the system language"
 
-#: settings.slint:608
+#: settings.slint:602
 msgid "ЗВУК"
 msgstr "SOUND"
 
-#: settings.slint:613
+#: settings.slint:607
 msgid "Звуковая система"
 msgstr "Sound system"
 
-#: settings.slint:614
+#: settings.slint:608
 msgid "Через что плеер выводит звук"
 msgstr "How the player outputs sound"
 
-#: settings.slint:629
+#: settings.slint:623
 msgid "{} на этом компьютере не найден: звук идёт как в системе."
 msgstr "{} was not found on this computer: sound goes as set in the system."
 
-#: settings.slint:630
+#: settings.slint:624
 msgid "Прямо к звуковому серверу PulseAudio, его понимает и PipeWire. «По умолчанию» идёт за выходом рабочего стола."
 msgstr "Straight to the PulseAudio sound server, which PipeWire also understands. “Default” follows the desktop output."
 
-#: settings.slint:631
+#: settings.slint:625
 msgid "Через ALSA. «По умолчанию» - как настроен ALSA (обычно тоже через PipeWire или PulseAudio); карта из списка - напрямую, мимо звукового сервера: пока играет плеер, другим программам она может быть недоступна."
 msgstr "Through ALSA. “Default” is as ALSA is set up (usually through PipeWire or PulseAudio too); a card from the list is used directly, past the sound server: while the player plays, other programs may not get it."
 
-#: settings.slint:632
+#: settings.slint:626
 msgid "Через сервер JACK или pipewire-jack: выходы плеера сами подключаются к системным."
 msgstr "Through a JACK server or pipewire-jack: the player outputs connect to the system ones by themselves."
 
-#: settings.slint:633
+#: settings.slint:627
 msgid "Как настроено в системе: через PipeWire или PulseAudio, если они есть, иначе прямо в звуковую карту. Подключили наушники - музыка переходит в них."
 msgstr "As set in the system: through PipeWire or PulseAudio if they are there, otherwise straight to the sound card. Plug in headphones and the music moves to them."
 
-#: settings.slint:640
+#: settings.slint:634
 msgid "Устройство"
 msgstr "Device"
 
-#: settings.slint:645
+#: settings.slint:639
 msgid "По умолчанию"
 msgstr "Default"
 
-#: settings.slint:646
+#: settings.slint:640
 msgid "Основной выход рабочего стола"
 msgstr "Main desktop output"
 
-#: settings.slint:646
+#: settings.slint:640
 msgid "Устройство default"
 msgstr "The default device"
 
-#: settings.slint:659
+#: settings.slint:653
 msgid "Сейчас не подключено: звук идёт по умолчанию"
 msgstr "Not connected now: sound goes to the default"
 
-#: settings.slint:690
+#: settings.slint:684
 msgid "Продолжить воспроизведение после закрытия окна"
 msgstr "Keep playing after the window is closed"
 
-#: settings.slint:691
+#: settings.slint:685
 msgid "Убрали приложение из недавних, пока играет музыка, - она играет дальше."
 msgstr "Removed the app from recents while music plays - it keeps playing."
 
-#: settings.slint:692
+#: settings.slint:686
 msgid "Закрыли окно, пока играет музыка, - она доигрывает очередь без окна. Окно вернётся, если снова запустить плеер."
 msgstr "Close the window while music plays and it finishes the queue without a window. Start the player again to bring the window back."
 
-#: settings.slint:706
-msgid "РЕЗЕРВНАЯ КОПИЯ"
-msgstr "BACKUP"
-
-#: settings.slint:719
-msgid "Импорт"
-msgstr "Import"
-
-#: settings.slint:730
-msgid "Экспорт"
-msgstr "Export"
-
-#: settings.slint:755
+#: settings.slint:704
 msgid "КЛАВИШИ"
 msgstr "KEYS"
 
-#: top-bar.slint:138
+#: top-bar.slint:136
 msgid "Поиск по библиотеке"
 msgstr "Search the library"
 
-#: top-bar.slint:168
+#: top-bar.slint:166
 msgid "Назад ко всем трекам"
 msgstr "Back to all tracks"
 
-#: top-bar.slint:194
+#: top-bar.slint:192
 msgid "Настройки (Ctrl+,)"
 msgstr "Settings (Ctrl+,)"
 
-#: top-bar.slint:201
+#: top-bar.slint:199
 msgid "Как в плейлисте"
 msgstr "As in the playlist"
 
-#: top-bar.slint:205
+#: top-bar.slint:203
 msgid "Исполнитель"
 msgstr "Artist"
 
-#: top-bar.slint:211
+#: top-bar.slint:209
 msgid "Альбом"
 msgstr "Album"
 
-#: top-bar.slint:214
+#: top-bar.slint:212
 msgid "Номер трека"
 msgstr "Track number"
 
-#: top-bar.slint:217
+#: top-bar.slint:215
 msgid "Длительность"
 msgstr "Duration"
 
-#: top-bar.slint:222
+#: top-bar.slint:220
 msgid "Дата добавления"
 msgstr "Date added"
 
-#: top-bar.slint:262
+#: top-bar.slint:260
 msgid "Сортировка: {}, по убыванию"
 msgstr "Sort: {}, descending"
 
-#: top-bar.slint:262
+#: top-bar.slint:260
 msgid "Сортировка: {}, по возрастанию"
 msgstr "Sort: {}, ascending"
 
-#: top-bar.slint:300
+#: top-bar.slint:298
 msgid "Отменить выбор (Esc)"
 msgstr "Cancel selection (Esc)"
 
-#: top-bar.slint:318
+#: top-bar.slint:316
 msgid "Снять выбор со всех"
 msgstr "Clear selection"
 
-#: top-bar.slint:318
+#: top-bar.slint:316
 msgid "Выбрать все"
 msgstr "Select all"
 
-#: top-bar.slint:335
+#: top-bar.slint:333
 msgid "Удалить в корзину"
 msgstr "Move to trash"
 

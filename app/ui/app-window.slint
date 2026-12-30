@@ -3,7 +3,7 @@ import { AudioOutput, SettingsPanel, SoundSystem, SoundSystems } from "settings.
 import { BarChapter, EqButton, LinkPart, RepeatButton, RepeatMode, SeekBar, ShuffleButton, TextButton, Toast } from "widgets.slint";
 import { BackButton, SearchButton, SelectionBar, SettingsButton, SortBy, SortButton, SortChoice, SortLabels } from "top-bar.slint";
 import { CatalogKind, CatalogRow, HistoryEntry, SearchPanel, SearchTabKind } from "search.slint";
-import { ConfirmPanel, FolderEntry, FolderPanel, PlaylistPickerPanel, PlaylistRow, SortPanel, TrackAction, TrackMenuPanel } from "dialogs.slint";
+import { ConfirmPanel, FolderPanel, PlaylistPickerPanel, PlaylistRow, SortPanel, TrackAction, TrackMenuPanel } from "dialogs.slint";
 import { BookmarkEdit, BookmarkRow, BookmarksPanel, ChapterLabel, ChaptersPanel } from "bookmarks.slint";
 import { NowPlaying } from "now-playing.slint";
 import { EqualizerPanel } from "equalizer.slint";
@@ -11,6 +11,10 @@ import { FooterTime, PlayerBar } from "player-bar.slint";
 import { TrackList, TrackRow } from "track-list.slint";
 import { EditRow, InfoEdit, TagRow, TrackInfo, TrackInfoPanel } from "track-info.slint";
 import { Haptics, Motion, Theme, ThemeChoice } from "theme.slint";
+
+// Чем занят жест экрана «Сейчас играет»: ещё не ясно, тянут экран вниз, тянут обложку вбок,
+// косое касание мимо обложки - ничего.
+enum NowGesture { undecided, close, cover, idle }
 
 export { AudioOutput, SoundSystem, SoundSystems, BarChapter, BookmarkEdit, BookmarkRow, CatalogKind, CatalogRow, EditRow, Haptics, HistoryEntry, InfoEdit, LinkPart, Motion, PlaylistRow, RepeatMode, SearchTabKind, SortBy, SortChoice, SortLabels, TagRow, Theme, ThemeChoice, TrackAction, TrackInfo, TrackRow }
 
@@ -29,11 +33,6 @@ export component AppWindow inherits Window {
     in-out property <bool> search-open;
     in-out property <string> search-input;
     in-out property <SearchTabKind> search-tab;
-    // Раздел «РЕЗЕРВНАЯ КОПИЯ»: импорт и экспорт (`backup_ui.rs`).
-    in property <bool> backup-busy;
-    in property <string> backup-status;
-    callback export-backup();
-    callback import-backup();
     in-out property <CatalogKind> catalog-kind: CatalogKind.artist;
     in property <[HistoryEntry]> search-history;
     in property <bool> search-has-history;
@@ -75,7 +74,7 @@ export component AppWindow inherits Window {
     in property <[LinkPart]> menu-artist-parts;
     in property <string> menu-album;
     in property <bool> menu-in-playlist;
-    // Подтверждение (удаление, очистка истории, импорт, перезапись чужой копии).
+    // Подтверждение (удаление, очистка истории).
     in-out property <bool> confirm-open;
     in property <string> confirm-title;
     in property <string> confirm-message;
@@ -125,11 +124,9 @@ export component AppWindow inherits Window {
     callback eq-preset-picked(int);
     callback eq-band-changed(int, float);
     callback eq-reset();
-    // Своё окно выбора папки или файла (Android, `folders_ui.rs`): что в нём показано.
+    // Своё окно выбора папки (Android, `folders_ui.rs`): что в нём показано.
     in-out property <bool> folders-open;
-    in property <string> folders-title;
-    in property <bool> folders-files;
-    in property <[FolderEntry]> folders;
+    in property <[string]> folders;
     in property <string> folders-place;
     in property <bool> folders-can-up;
     in property <bool> folders-can-choose;
@@ -223,8 +220,6 @@ export component AppWindow inherits Window {
     callback folders-enter(int);
     callback folders-up();
     callback folders-choose();
-    // Окно выбора закрыли, ничего не выбрав.
-    callback folders-closed();
     callback request-file-access();
     callback folder-entered(string);
     // Настройка «Продолжить воспроизведение после закрытия окна».
@@ -1059,6 +1054,12 @@ export component AppWindow inherits Window {
     // Касание: экран тянут вниз - он едет за пальцем (`now-drag`). Отпустили: бросили вниз
     // (`now-speed`, px в мс по последним движениям) или утянули дальше трети - закрыт, иначе
     // плавно встаёт на место. Мышью (Linux) не тянется.
+    // Тот же жест ведёт и обложку вбок (другой трек): два вложенных жеста теряли быстрые
+    // свайпы обложки (внешний придерживает касание 100 мс) и косой свайп по обложке отдавали
+    // экрану. Сторону выбирают первые 20 px сдвига (`now-gesture`, до того - снова на каждом
+    // шаге): вбок - касание на обложке и вбок не меньше двух третей вертикального сдвига,
+    // вниз - почти отвесно (по обложке - круче 56 градусов, мимо неё - круче 45), иначе ничего.
+    // Дальше сторона не меняется до конца касания.
     property <float> now-shift: root.now-open ? 0 : 1;
     animate now-shift {
         duration: Motion.slide;
@@ -1073,6 +1074,61 @@ export component AppWindow inherits Window {
     property <float> now-speed;
     property <length> now-last-y;
     property <duration> now-last-t;
+    property <NowGesture> now-gesture;
+    property <bool> now-gesture-fixed;
+    property <bool> now-on-cover;
+
+    // Сторона жеста по сдвигу пальца (`dx`, `dy`) от места касания.
+    pure function now-gesture-for(dx: length, dy: length) -> NowGesture {
+        if root.now-on-cover {
+            return abs(dx) * 1.5 >= abs(dy) ? NowGesture.cover : dy > 0 ? NowGesture.close : NowGesture.idle;
+        }
+        return dy > 0 && dy >= abs(dx) ? NowGesture.close : NowGesture.idle;
+    }
+
+    // Экран тянут вниз: `dy` - сдвиг пальца от места касания.
+    function now-move(dy: length) {
+        if !root.now-dragging {
+            root.now-dragging = true;
+            root.now-speed = 0;
+            root.now-last-y = max(0px, dy);
+            root.now-last-t = animation-tick();
+        }
+        root.now-drag = max(0px, dy);
+        if animation-tick() - root.now-last-t >= 12ms {
+            root.now-speed = (root.now-drag - root.now-last-y) / 1px / ((animation-tick() - root.now-last-t) / 1ms);
+            root.now-last-y = root.now-drag;
+            root.now-last-t = animation-tick();
+        }
+    }
+
+    // Отпустили экран со сдвигом `dy`.
+    function now-release(dy: length) {
+        let dt = (animation-tick() - root.now-last-t) / 1ms;
+        // Палец постоял перед тем, как отпустить, - броска не было; иначе скорость - по
+        // отрезку от последнего замера до места, где отпустили.
+        if dt > 90 {
+            root.now-speed = 0;
+        } else if dt >= 8 {
+            root.now-speed = (max(0px, dy) - root.now-last-y) / 1px / dt;
+        }
+        root.now-dragging = false;
+        root.now-drag = max(0px, dy);
+        if (root.now-speed > 0.45 && root.now-drag > 16px)
+            || (root.now-speed > -0.3 && root.now-drag > root.safe-height / 3) {
+            root.now-open = false;
+            keys.focus();
+        }
+        root.now-drag = 0;
+    }
+
+    // Касание кончилось или его забрали: экран и обложка на место.
+    function now-gesture-reset() {
+        root.now-gesture = NowGesture.undecided;
+        root.now-gesture-fixed = false;
+        root.now-dragging = false;
+        root.now-drag = 0;
+    }
 
     if root.compact && root.has-music-dir && (root.now-open || root.now-shift < 1): now-swipe := SwipeGestureHandler {
         x: root.safe-x;
@@ -1084,36 +1140,49 @@ export component AppWindow inherits Window {
         height: min(root.safe-height, now.swipe-bottom);
         enabled: Theme.touch && root.now-open;
         handle-swipe-down: true;
+        // Вбок - только с обложки; `pressed-position` от угла жеста, а экран мог ещё ехать на место.
+        handle-swipe-left: now.on-cover(self.pressed-position.x, self.pressed-position.y - now.y);
+        handle-swipe-right: self.handle-swipe-left;
         moved => {
-            if !root.now-dragging {
-                root.now-dragging = true;
-                root.now-speed = 0;
-                root.now-last-y = 0;
-                root.now-last-t = animation-tick();
-            }
-            root.now-drag = max(0px, self.current-position.y - self.pressed-position.y);
-            if animation-tick() - root.now-last-t >= 12ms {
-                root.now-speed = (root.now-drag - root.now-last-y) / 1px / ((animation-tick() - root.now-last-t) / 1ms);
-                root.now-last-y = root.now-drag;
-                root.now-last-t = animation-tick();
+            // До порога Slint (8 px) касание ещё не жест: его могут взять кнопки и ссылки.
+            if self.swiping {
+                let dx = self.current-position.x - self.pressed-position.x;
+                let dy = self.current-position.y - self.pressed-position.y;
+                if !root.now-gesture-fixed {
+                    if root.now-gesture == NowGesture.undecided {
+                        root.now-on-cover = self.handle-swipe-left;
+                    }
+                    let gesture = root.now-gesture-for(dx, dy);
+                    if gesture != NowGesture.close {
+                        root.now-dragging = false;
+                        root.now-drag = 0;
+                    }
+                    if gesture != NowGesture.cover {
+                        now.cover-cancel();
+                    }
+                    root.now-gesture = gesture;
+                    root.now-gesture-fixed = max(abs(dx), abs(dy)) >= 20px;
+                }
+                if root.now-gesture == NowGesture.close {
+                    root.now-move(dy);
+                } else if root.now-gesture == NowGesture.cover {
+                    now.cover-move(dx);
+                }
             }
         }
         swiped => {
-            root.now-dragging = false;
-            // Палец постоял перед тем, как отпустить, - броска не было.
-            if animation-tick() - root.now-last-t > 90ms {
-                root.now-speed = 0;
+            let dx = self.current-position.x - self.pressed-position.x;
+            let dy = self.current-position.y - self.pressed-position.y;
+            if root.now-gesture == NowGesture.close {
+                root.now-release(dy);
+            } else if root.now-gesture == NowGesture.cover {
+                now.cover-release(dx);
             }
-            if (root.now-speed > 0.45 && root.now-drag > 16px)
-                || (root.now-speed > -0.3 && root.now-drag > root.safe-height / 3) {
-                root.now-open = false;
-                keys.focus();
-            }
-            root.now-drag = 0;
+            root.now-gesture-reset();
         }
         cancelled => {
-            root.now-dragging = false;
-            root.now-drag = 0;
+            now.cover-cancel();
+            root.now-gesture-reset();
         }
 
         now := NowPlaying {
@@ -1349,14 +1418,6 @@ export component AppWindow inherits Window {
             root.sync-library();
         }
         covered: root.confirm-open || root.folders-open;
-        backup-busy: root.backup-busy;
-        backup-status: root.backup-status;
-        export-backup => {
-            root.export-backup();
-        }
-        import-backup => {
-            root.import-backup();
-        }
     }
 
     if root.menu-open || root.menu-fade > 0: TrackMenuPanel {
@@ -1440,8 +1501,6 @@ export component AppWindow inherits Window {
         y: root.safe-y;
         width: root.safe-width;
         height: root.safe-height;
-        title: root.folders-title;
-        files: root.folders-files;
         place: root.folders-place;
         folders: root.folders;
         can-up: root.folders-can-up;
@@ -1453,7 +1512,6 @@ export component AppWindow inherits Window {
         // Открывается из настроек: фокус им возвращает `covered`.
         close => {
             root.folders-open = false;
-            root.folders-closed();
             if !root.settings-open {
                 keys.focus();
             }

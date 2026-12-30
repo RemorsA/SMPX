@@ -84,6 +84,11 @@ export component NowPlaying inherits Rectangle {
     // Через `y` раскладок, не `absolute-position`: тот читает размеры предков, а высота свайпа
     // зависит от этой границы - петля.
     out property <length> swipe-bottom: keys.y + column.y + seek-bar.y - 6px;
+    // Обложка от угла экрана: квадрат со стороной `cover-side`, левый верхний угол -
+    // (`cover-left`, `cover-top`). Тоже через `y` раскладок.
+    out property <length> cover-side: cover-box.side;
+    out property <length> cover-left: keys.x + column.x + cover-box.x + (cover-box.width - cover-box.side) / 2;
+    out property <length> cover-top: keys.y + column.y + cover-box.y + (cover-box.height - cover-box.side) / 2;
     // Экран открыт (а не доезжает вниз после закрытия). Открыли снова, пока доезжал, - фокус
     // клавиш опять у экрана.
     in property <bool> active: true;
@@ -142,7 +147,8 @@ export component NowPlaying inherits Rectangle {
     // Обложку тянут вбок - она едет за пальцем (`cover-drag`). Отпустили: бросили (`cover-speed`,
     // px в мс по последним движениям) или утянули дальше четверти обложки - другой трек
     // (влево - следующий, вправо - предыдущий), иначе обложка плавно встаёт на место.
-    // Свайп вниз ловит экран снаружи: вбок он касание не забирает, его берёт обложка.
+    // Касанием (`Theme.touch`) обложку ведёт жест экрана снаружи (`on-cover`, `cover-move`,
+    // `cover-release`, `cover-cancel`): свой жест у обложки - только для мыши.
     property <length> cover-drag;
     property <bool> cover-dragging;
     animate cover-drag {
@@ -153,12 +159,42 @@ export component NowPlaying inherits Rectangle {
     property <length> cover-last-x;
     property <duration> cover-last-t;
 
-    // Отпустили обложку: `side` - её сторона.
-    function cover-released(side: length) {
-        // Палец постоял перед тем, как отпустить, - броска не было.
-        if animation-tick() - root.cover-last-t > 90ms {
+    // Касание в (`x`, `y`) от угла экрана пришлось на обложку, которую можно тянуть.
+    public pure function on-cover(x: length, y: length) -> bool {
+        root.has-track && cover-box.side >= 96px
+            && x >= root.cover-left && x <= root.cover-left + cover-box.side
+            && y >= root.cover-top && y <= root.cover-top + cover-box.side
+    }
+
+    // Обложку тянут: `dx` - сдвиг пальца вбок от места касания. Скорость - по замерам не чаще
+    // раза в 12 мс, первый замер - с того места, где обложка тронулась.
+    public function cover-move(dx: length) {
+        if !root.cover-dragging {
+            root.cover-dragging = true;
             root.cover-speed = 0;
+            root.cover-last-x = dx;
+            root.cover-last-t = animation-tick();
         }
+        root.cover-drag = dx;
+        if animation-tick() - root.cover-last-t >= 12ms {
+            root.cover-speed = (dx - root.cover-last-x) / 1px / ((animation-tick() - root.cover-last-t) / 1ms);
+            root.cover-last-x = dx;
+            root.cover-last-t = animation-tick();
+        }
+    }
+
+    // Отпустили обложку со сдвигом `dx`.
+    public function cover-release(dx: length) {
+        let dt = (animation-tick() - root.cover-last-t) / 1ms;
+        // Палец постоял перед тем, как отпустить, - броска не было; иначе скорость - по
+        // отрезку от последнего замера до места, где отпустили.
+        if dt > 90 {
+            root.cover-speed = 0;
+        } else if dt >= 8 {
+            root.cover-speed = (dx - root.cover-last-x) / 1px / dt;
+        }
+        root.cover-drag = dx;
+        let side = cover-box.side;
         let next = (root.cover-speed < -0.45 && root.cover-drag < -16px)
             || (root.cover-speed < 0.3 && root.cover-drag < -side / 4);
         let previous = (root.cover-speed > 0.45 && root.cover-drag > 16px)
@@ -175,6 +211,12 @@ export component NowPlaying inherits Rectangle {
         if (next || previous) && (root.title != title || root.artist != artist) {
             root.cover-drag = 0;
         }
+        root.cover-dragging = false;
+        root.cover-drag = 0;
+    }
+
+    // Касание забрали или его повели в другую сторону - обложка плавно на место.
+    public function cover-cancel() {
         root.cover-dragging = false;
         root.cover-drag = 0;
     }
@@ -270,35 +312,26 @@ export component NowPlaying inherits Rectangle {
 
                 property <length> side: min(min(self.width - 24px, self.height - 16px), 440px);
 
-                // Свайп вбок - только по самой обложке.
+                // Свайп вбок мышью - только по самой обложке. Касанием обложку ведёт жест
+                // экрана снаружи: вложенный жест получал касание через 100 мс задержки внешнего.
                 if cover-box.side >= 96px: SwipeGestureHandler {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     width: cover-box.side;
                     height: cover-box.side;
-                    enabled: root.has-track;
+                    enabled: !Theme.touch && root.has-track;
                     handle-swipe-left: true;
                     handle-swipe-right: true;
                     moved => {
-                        if !root.cover-dragging {
-                            root.cover-dragging = true;
-                            root.cover-speed = 0;
-                            root.cover-last-x = 0;
-                            root.cover-last-t = animation-tick();
-                        }
-                        root.cover-drag = self.current-position.x - self.pressed-position.x;
-                        if animation-tick() - root.cover-last-t >= 12ms {
-                            root.cover-speed = (root.cover-drag - root.cover-last-x) / 1px / ((animation-tick() - root.cover-last-t) / 1ms);
-                            root.cover-last-x = root.cover-drag;
-                            root.cover-last-t = animation-tick();
+                        if self.swiping {
+                            root.cover-move(self.current-position.x - self.pressed-position.x);
                         }
                     }
                     swiped => {
-                        root.cover-released(cover-box.side);
+                        root.cover-release(self.current-position.x - self.pressed-position.x);
                     }
                     cancelled => {
-                        root.cover-dragging = false;
-                        root.cover-drag = 0;
+                        root.cover-cancel();
                     }
 
                     // Новый трек: обложка проявляется и чуть подрастает до своего размера.
