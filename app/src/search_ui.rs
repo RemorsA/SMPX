@@ -47,7 +47,7 @@ impl App {
             self.queue_query = None;
         }
         (self.folder_rows, self.view) = self.select_level(self.query.as_ref());
-        self.queue = self.select(self.queue_query.as_ref());
+        self.queue = self.select_queue();
         self.show_view();
         self.find_current();
         self.sync_media();
@@ -116,6 +116,7 @@ impl App {
             return;
         };
         self.queue_query = level_query(&level);
+        self.queue_files = None;
         self.queue = self.select(self.queue_query.as_ref());
     }
 
@@ -137,7 +138,7 @@ impl App {
     /// Прокрутка списка не сбрасывается.
     pub(crate) fn refresh_lists(&mut self) {
         (self.folder_rows, self.view) = self.select_level(self.query.as_ref());
-        self.queue = self.select(self.queue_query.as_ref());
+        self.queue = self.select_queue();
         self.show_view();
     }
 
@@ -281,6 +282,7 @@ impl App {
         }
         self.queue.clone_from(&self.view);
         self.queue_query.clone_from(&self.query);
+        self.queue_files = None;
         self.play_index(index);
     }
 

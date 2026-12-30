@@ -43,7 +43,7 @@ impl App {
     /// Меню трека `index` из `tracks`. «Убрать из плейлиста» - только когда открыт плейлист
     /// и трек в нём.
     fn open_track_menu(&mut self, index: usize) {
-        let Some(track) = self.tracks.get(index) else {
+        let Some(track) = self.track(index) else {
             return;
         };
         let in_playlist = matches!(self.query, Some(Query::Playlist(_))) && self.view.contains(&index);
@@ -52,6 +52,8 @@ impl App {
         self.ui.set_menu_artist_parts(artist_links(track.artist.as_deref()));
         self.ui.set_menu_album(track.album.as_deref().unwrap_or_default().into());
         self.ui.set_menu_in_playlist(in_playlist);
+        // Файл открыт вне библиотеки: в плейлист и в выбор его не взять.
+        self.ui.set_menu_outside(self.is_outside(index));
         self.menu_path = Some(track.path.clone());
         self.ui.set_menu_open(true);
     }
@@ -68,7 +70,7 @@ impl App {
         let Some(path) = self.menu_path.take() else {
             return;
         };
-        let Some(index) = self.tracks.iter().position(|track| track.path == path) else {
+        let Some(index) = self.index_of(&path) else {
             return;
         };
         match action {
@@ -117,7 +119,7 @@ impl App {
     /// Окно «Добавить в плейлист» для треков `paths`; `selection` - это выбранные треки.
     fn open_picker(&mut self, paths: Vec<PathBuf>, selection: bool) {
         let subtitle = match paths.as_slice() {
-            [path] => self.tracks.iter().find(|track| &track.path == path).map(|track| track.title.clone()),
+            [path] => self.track_by_path(path).map(|track| track.title.clone()),
             _ => None,
         };
         self.ui.set_picker_subtitle(subtitle.unwrap_or_else(|| text::tracks_label(paths.len())).into());
@@ -335,7 +337,7 @@ impl App {
     fn ask_delete(&mut self, paths: Vec<PathBuf>, selection: bool) {
         let (title, message) = match paths.as_slice() {
             [path] => {
-                let name = self.tracks.iter().find(|track| &track.path == path).map_or_else(
+                let name = self.track_by_path(path).map_or_else(
                     || path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
                     |track| track.title.clone(),
                 );
@@ -418,6 +420,7 @@ impl App {
         }
         if !deleted.is_empty() {
             self.tracks.retain(|track| !deleted.contains(&track.path));
+            self.outside.retain(|track| !deleted.contains(&track.path));
             self.library_changed();
             self.ui.set_library_status(text::tracks_label(self.tracks.len()).into());
         }

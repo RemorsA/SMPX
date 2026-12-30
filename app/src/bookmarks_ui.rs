@@ -2,7 +2,7 @@
 //! закладки под ней и редактор закладок.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::thread;
 use std::time::Duration;
@@ -437,8 +437,8 @@ impl App {
     }
 
     /// «Название · исполнитель» для шапки редактора; трека нет в списке - имя файла.
-    fn track_label(&self, path: &PathBuf) -> String {
-        match self.tracks.iter().find(|track| &track.path == path) {
+    fn track_label(&self, path: &Path) -> String {
+        match self.track_by_path(path) {
             Some(track) => match &track.artist {
                 Some(artist) => format!("{} · {artist}", track.title),
                 None => track.title.clone(),

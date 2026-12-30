@@ -113,11 +113,15 @@ export component TrackMenuPanel inherits DialogOverlay {
     in property <string> album;
     // Список - плейлист: есть пункт «Убрать из плейлиста».
     in property <bool> in-playlist;
+    // Файл открыт вне библиотеки (из файлового менеджера): нет «Добавить в плейлист» и «Выбрать».
+    in property <bool> outside;
     callback action(TrackAction);
     callback link(CatalogKind, string);
 
     // Пункты по порядку - для клавиш ↑/↓ и Enter; рамка видна после первого нажатия.
-    property <[TrackAction]> actions: root.in-playlist
+    property <[TrackAction]> actions: root.outside
+        ? [TrackAction.info, TrackAction.bookmarks, TrackAction.delete]
+        : root.in-playlist
         ? [TrackAction.info, TrackAction.bookmarks, TrackAction.add-to-playlist,
             TrackAction.remove-from-playlist, TrackAction.select, TrackAction.delete]
         : [TrackAction.info, TrackAction.bookmarks, TrackAction.add-to-playlist,
@@ -230,7 +234,7 @@ export component TrackMenuPanel inherits DialogOverlay {
                     }
                 }
 
-                MenuRow {
+                if !root.outside: MenuRow {
                     text: @tr("Добавить в плейлист");
                     icon: LineIcons.playlist-add;
                     cursor: root.at-cursor(TrackAction.add-to-playlist);
@@ -248,7 +252,7 @@ export component TrackMenuPanel inherits DialogOverlay {
                     }
                 }
 
-                MenuRow {
+                if !root.outside: MenuRow {
                     text: @tr("Выбрать");
                     icon: LineIcons.select;
                     cursor: root.at-cursor(TrackAction.select);

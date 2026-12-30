@@ -9,6 +9,11 @@ pub fn tracks_label(count: usize) -> String {
     counted(count, ["трек", "трека", "треков"], ["track", "tracks"])
 }
 
+/// «1 файл», «3 файла», «11 файлов».
+pub fn files_label(count: usize) -> String {
+    counted(count, ["файл", "файла", "файлов"], ["file", "files"])
+}
+
 /// «1 строка», «3 строки», «11 строк».
 pub fn lines_label(count: usize) -> String {
     counted(count, ["строка", "строки", "строк"], ["line", "lines"])

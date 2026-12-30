@@ -114,6 +114,8 @@ Caribbean Queen by Billy Ocean (1984)
 
 **Playing with the window closed.** **Settings** → **SOUND** → **Keep playing after the window is closed**. On Linux the player keeps going in the background and stays in the desktop media panel; on Android it keeps playing after the app is swiped away from recent apps.
 
+**Open with (Linux).** In a file manager: right-click a track → **Open with** → **SMPX**. The track plays at once; open several and they become the queue. Files outside the music folder play the same way but are not added to the list.
+
 ### Keyboard (Linux)
 
 | Keys | Action |

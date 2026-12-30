@@ -74,6 +74,7 @@ export component AppWindow inherits Window {
     in property <[LinkPart]> menu-artist-parts;
     in property <string> menu-album;
     in property <bool> menu-in-playlist;
+    in property <bool> menu-outside;
     // Подтверждение (удаление, очистка истории).
     in-out property <bool> confirm-open;
     in property <string> confirm-title;
@@ -1431,6 +1432,7 @@ export component AppWindow inherits Window {
         artist-parts: root.menu-artist-parts;
         album: root.menu-album;
         in-playlist: root.menu-in-playlist;
+        outside: root.menu-outside;
 
         close => {
             root.menu-open = false;

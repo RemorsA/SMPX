@@ -12,6 +12,7 @@ mod library_ui;
 mod lists_ui;
 mod media;
 mod media_ui;
+mod opened_ui;
 pub mod platform;
 mod player_ui;
 mod resume_ui;
@@ -22,6 +23,7 @@ mod theme_ui;
 mod track_model;
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 
 use player_core::bookmarks::snap;
 use player_core::settings::Settings;
@@ -97,6 +99,13 @@ pub fn window_shown(shown: bool) {
 /// Звать до [`start`].
 pub fn set_system_locale(locale: String) {
     i18n::set_system_locale(locale);
+}
+
+/// Играть файлы, переданные плееру: «Открыть с помощью» в файловом менеджере, второй запуск
+/// с файлами (`main.rs`). Первый играет сразу, очередь - все они; файлы вне библиотеки в список
+/// не попадают. Из любого потока, после [`start`].
+pub fn open_files(paths: Vec<PathBuf>) {
+    opened_ui::open(paths);
 }
 
 /// Тема системы сменилась (`true` - тёмная). Из любого потока.

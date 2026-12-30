@@ -63,6 +63,9 @@ pub struct App {
     pub scan_generation: u64,
     /// Вся библиотека в порядке сортировки.
     pub tracks: Vec<Track>,
+    /// Файлы, открытые вне библиотеки (`opened_ui`): номерами идут сразу за `tracks`
+    /// (`tracks.len() + i`), в список и поиск не попадают. Трек по номеру - `App::track`.
+    pub outside: Vec<Track>,
     /// Треки в списке окна - номера в `tracks`: уровень папки или найденные. В окне над ними
     /// строки папок `folder_rows`, поэтому строка окна = номер в `view` + `folder_rows.len()`.
     pub view: Vec<usize>,
@@ -86,6 +89,8 @@ pub struct App {
     /// и сортировки очередь отбирается заново.
     pub queue: Vec<usize>,
     pub queue_query: Option<Query>,
+    /// Очередь - открытые файлы (`opened_ui`), по этим путям; тогда `queue_query` не действует.
+    pub queue_files: Option<Vec<PathBuf>>,
     /// Очередь в случайном порядке, пока включено «Перемешать» (`player_ui`).
     pub shuffled: crate::player_ui::Shuffled,
     /// Растёт при каждом новом отборе: список в окне прокручивается к началу.
@@ -140,7 +145,7 @@ pub struct App {
     pub window_hidden: bool,
     /// Шаги движка, пока окно спрятано (`player_ui::wake`); при видимом окне стоит.
     pub engine_timer: Timer,
-    /// Номер играющего трека в `tracks`; `None`, если его нет в библиотеке.
+    /// Номер играющего трека в `tracks` (или за ними - в `outside`); `None`, если его нет.
     pub current: Option<usize>,
     /// Путь играющего трека: по нему трек находится в списке после пересканирования.
     pub current_path: Option<PathBuf>,
@@ -282,6 +287,7 @@ impl App {
             watcher: None,
             scan_generation: 0,
             tracks: Vec::new(),
+            outside: Vec::new(),
             view: Vec::new(),
             folder_rows: Vec::new(),
             rows,
@@ -292,6 +298,7 @@ impl App {
             folder_scrolls: Vec::new(),
             queue: Vec::new(),
             queue_query: None,
+            queue_files: None,
             shuffled: crate::player_ui::Shuffled::default(),
             list_generation: 0,
             library_scroll: None,

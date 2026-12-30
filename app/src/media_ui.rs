@@ -17,17 +17,17 @@ impl App {
 
     /// Новый трек в футере (играет или отложен): новый `mpris:trackid`, обложка - когда прочитается.
     pub(crate) fn media_track_shown(&mut self, index: usize) {
-        let Some(track) = self.tracks.get(index) else {
+        let Some(track) = self.track(index).cloned() else {
             return;
         };
         self.track_serial += 1;
         self.media_track = Some(Arc::new(TrackMeta {
             id: self.track_serial,
-            title: track.title.clone(),
-            artist: track.artist.clone(),
-            album: track.album.clone(),
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
             length: self.duration,
-            path: track.path.clone(),
+            path: track.path,
             art: None,
         }));
     }

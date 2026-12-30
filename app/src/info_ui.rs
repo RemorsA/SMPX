@@ -80,7 +80,7 @@ impl App {
 
     /// Открывает окно «О треке» для трека библиотеки.
     pub(crate) fn show_track_info(&mut self, index: usize) {
-        let Some(track) = self.tracks.get(index) else {
+        let Some(track) = self.track(index) else {
             return;
         };
         let info = info_from_track(track);
@@ -361,6 +361,8 @@ impl App {
             let added = self.tracks[index].added;
             self.tracks[index] = Track { added, ..saved.track.clone() };
             self.track_retagged(index);
+        } else if let Some(track) = self.outside.iter_mut().find(|track| track.path == path) {
+            *track = saved.track.clone();
         }
         if self.current_path.as_ref() == Some(&path) {
             self.ui.set_now_title(saved.track.title.as_str().into());

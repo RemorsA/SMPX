@@ -57,7 +57,7 @@ impl App {
     /// это заметное время, и окно в это время не замирает, а анимации не проскакивают.
     /// Название, обложка и главная кнопка меняются сразу.
     pub(crate) fn play_index_at(&mut self, index: usize, at: Duration) {
-        let Some(track) = self.tracks.get(index) else {
+        let Some(track) = self.track(index) else {
             return;
         };
         let path = track.path.clone();
@@ -197,10 +197,10 @@ impl App {
     /// Трек в футере и в списке: названия, закладки. Звук не трогает;
     /// `duration` уже стоит.
     pub(crate) fn show_track(&mut self, index: usize) {
-        let Some(track) = self.tracks.get(index) else {
+        let Some(track) = self.track(index).cloned() else {
             return;
         };
-        let path = track.path.clone();
+        let path = track.path;
         self.parked = None;
         self.ui.set_duration(self.duration.map_or(0.0, |duration| duration.as_secs_f32()));
         self.ui.set_now_title(track.title.as_str().into());

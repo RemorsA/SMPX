@@ -122,6 +122,8 @@ impl App {
             self.ui.set_library_status(SharedString::new());
             self.ui.set_has_music_dir(false);
             self.ui.set_music_dir_input(SharedString::new());
+            // Файл, открытый вне библиотеки (`opened_ui`), встаёт в футер и без неё.
+            self.restore_place();
             return;
         };
         self.ui.set_has_music_dir(true);
@@ -220,6 +222,7 @@ impl App {
             return;
         }
         self.tracks = tracks;
+        self.drop_found_outside();
         self.library_changed();
         self.reload_bookmarks();
         self.restore_place();
@@ -227,9 +230,7 @@ impl App {
 
     /// Играющий трек мог сменить место в списке или пропасть из папки.
     pub(crate) fn find_current(&mut self) {
-        let current = self.current_path.as_ref().and_then(|path| {
-            self.tracks.iter().position(|track| &track.path == path)
-        });
+        let current = self.current_path.as_ref().and_then(|path| self.index_of(path));
         self.set_current(current);
     }
 
@@ -253,10 +254,10 @@ impl App {
         }
     }
 
-    /// Играющий трек (номер в `tracks`) и его строка в списке (под строками папок); в списке его
-    /// нет - никакая.
+    /// Играющий трек (номер в `tracks` или за ними - в `outside`) и его строка в списке (под
+    /// строками папок); в списке его нет - никакая.
     pub fn set_current(&mut self, index: Option<usize>) {
-        self.current = index.filter(|&index| index < self.tracks.len());
+        self.current = index.filter(|&index| index < self.tracks.len() + self.outside.len());
         let shown = self
             .current
             .and_then(|current| self.view.iter().position(|&index| index == current))

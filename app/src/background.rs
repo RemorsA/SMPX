@@ -91,6 +91,7 @@ impl App {
         self.shuffled = Shuffled::restored(&queue, order);
         self.queue = queue;
         self.queue_query = handover.queue_query;
+        self.queue_files = None;
         self.playback = handover.playback;
         self.playback.set_equalizer(self.settings.eq.active());
         match handover.waiting {

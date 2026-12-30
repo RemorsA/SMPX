@@ -27,9 +27,10 @@ if [ "${1:-}" = "--uninstall" ]; then
 fi
 
 install -Dm755 "${SMPX_BIN:-$here/smpx}" "$bin"
-# Exec with the full path: not every launcher has ~/.local/bin in PATH.
+# Exec with the full path: not every launcher has ~/.local/bin in PATH. Arguments (%F - files from
+# "Open with" in a file manager) stay.
 mkdir -p "$(dirname "$desktop")"
-sed "s|^Exec=.*|Exec=$bin|" "$here/$id.desktop" > "$desktop.tmp"
+sed "s|^Exec=smpx|Exec=$bin|" "$here/$id.desktop" > "$desktop.tmp"
 mv "$desktop.tmp" "$desktop"
 chmod 644 "$desktop"
 install -Dm644 "$here/$id.svg" "$icon"

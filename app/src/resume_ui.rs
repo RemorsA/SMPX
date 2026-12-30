@@ -87,6 +87,10 @@ impl App {
             .as_ref()
             .and_then(|path| self.tracks.iter().position(|track| &track.path == path))
         else {
+            // Трека нет в библиотеке: он мог быть открыт из файлового менеджера (`opened_ui`).
+            if let Some(path) = resume.path.clone() {
+                self.restore_outside(path, resume.position());
+            }
             return;
         };
         // Очередь - треки папки, где лежит отложенный трек.
@@ -95,8 +99,8 @@ impl App {
     }
 
     /// Трек в футере на паузе с места `at`, без открытия звука. «Играть» продолжит оттуда.
-    fn park(&mut self, index: usize, at: Duration) {
-        let Some(track) = self.tracks.get(index) else {
+    pub(crate) fn park(&mut self, index: usize, at: Duration) {
+        let Some(track) = self.track(index) else {
             return;
         };
         let path = track.path.clone();
