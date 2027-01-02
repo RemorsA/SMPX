@@ -120,6 +120,18 @@ impl App {
         self.queue = self.select(self.queue_query.as_ref());
     }
 
+    /// После перезапуска в окне - список, из которого очередь, прокрученный к треку `index`.
+    /// Уже ушли в другой список или открыли окно поиска - список не трогается.
+    pub(crate) fn show_queue_list(&mut self, index: usize) {
+        if self.query.is_some() || !self.folder.is_empty() || self.queue_files.is_some() || self.ui.get_search_open() {
+            return;
+        }
+        if let Some(Query::Folder(level)) = &self.queue_query {
+            self.folder.clone_from(level);
+        }
+        self.set_query(self.queue_query.clone(), Scroll::Track(index));
+    }
+
     /// Треки плейлиста из библиотеки, по порядку в нём. Не прочитался - пусто.
     fn playlist_tracks(&self, name: &str) -> Vec<usize> {
         let Some(dir) = &self.playlists_dir else {
@@ -185,11 +197,13 @@ impl App {
         self.query = query;
         self.show_query();
         self.show_view();
-        let offset = match scroll {
-            Scroll::Top => 0.0,
-            Scroll::Offset(offset) => offset,
+        let (offset, row) = match scroll {
+            Scroll::Top => (0.0, None),
+            Scroll::Offset(offset) => (offset, None),
+            Scroll::Track(index) => (0.0, self.view.iter().position(|&shown| shown == index).map(|pos| pos + self.folder_rows.len())),
         };
         self.ui.set_list_scroll_offset(offset);
+        self.ui.set_list_scroll_row(row.and_then(|row| i32::try_from(row).ok()).unwrap_or(-1));
         self.list_generation += 1;
         self.ui.set_list_generation(self.list_generation);
     }
@@ -548,6 +562,8 @@ pub(crate) enum Scroll {
     Top,
     /// На столько пикселей от начала (сколько влезет).
     Offset(f32),
+    /// Трек (номер в `tracks`) по центру списка, сколько влезет; его нет в списке - к началу.
+    Track(usize),
 }
 
 /// Подпись области поля.

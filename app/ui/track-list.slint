@@ -286,9 +286,10 @@ export component TrackList inherits Rectangle {
     // Щелчок по строке папки: войти в неё (и в режиме выбора).
     callback open-folder(int);
     // Растёт при каждом новом отборе: список прокручивается на `scroll-offset` от начала
-    // (сколько влезет).
+    // (сколько влезет), а если задана `scroll-row` (не -1) - так, чтобы эта строка была по центру.
     in property <int> generation;
     in property <length> scroll-offset;
+    in property <int> scroll-row: -1;
     // Докуда прокручен список: окно отдаёт это в Rust.
     out property <length> scrolled: -list.content-y;
     // Строка под клавишами (↑/↓, PageUp/PageDown, Home/End); видна рамкой, пока `show-cursor`.
@@ -357,7 +358,10 @@ export component TrackList inherits Rectangle {
         if root.tracks.length == 0 {
             return;
         }
-        list.content-y = -max(0px, min(root.scroll-offset, root.tracks.length * root.row-height - list.visible-height));
+        // Высоты списка ещё нет (окно не разложено) - строка встаёт наверх.
+        let offset = root.scroll-row < 0 ? root.scroll-offset
+            : root.scroll-row * root.row-height - max(0px, (list.visible-height - root.row-height) / 2);
+        list.content-y = -max(0px, min(offset, root.tracks.length * root.row-height - list.visible-height));
     }
 
     // Фон - цвет обложки, сверху ярче, книзу сходит почти на нет. Светлый акцент - бледнее.

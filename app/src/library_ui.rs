@@ -69,9 +69,7 @@ impl App {
         if platform::file_access() {
             self.access_timer.stop();
             self.apply_library();
-            if std::mem::take(&mut self.pick_after_access) {
-                self.pick_folder();
-            }
+            self.pick_if_access_given();
         } else if self.access_polls >= ACCESS_POLLS {
             self.access_timer.stop();
             self.pick_after_access = false;

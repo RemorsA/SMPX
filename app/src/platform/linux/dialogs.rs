@@ -3,18 +3,16 @@
 
 use std::path::{Path, PathBuf};
 
-use super::super::{Filter, Storage};
-
-/// Папку выбирает окно системы (`pick_folder`), своё окно плеера не нужно.
-pub const OWN_FOLDER_PICKER: bool = false;
+use super::super::{Filter, Picked, Storage};
 
 /// Своего окна выбора папки на Linux нет: памяти для него не ищутся.
 pub fn storage() -> Vec<Storage> {
     Vec::new()
 }
 
-pub fn pick_folder(title: &str, start: Option<&Path>) -> Option<PathBuf> {
-    dialog(title, start).pick_folder()
+/// Окно портала. Закрыли или портала нет - `Cancelled`: тогда путь вводится в поле.
+pub fn pick_folder(title: &str, start: Option<&Path>) -> Picked {
+    dialog(title, start).pick_folder().map_or(Picked::Cancelled, Picked::Folder)
 }
 
 pub fn pick_file(title: &str, start: Option<&Path>, filter: Filter<'_>) -> Option<PathBuf> {

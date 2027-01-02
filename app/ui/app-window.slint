@@ -51,9 +51,11 @@ export component AppWindow inherits Window {
     in property <bool> search-active;
     in property <string> search-label;
     in property <string> search-scope;
-    // Растёт при каждом новом отборе: список прокручивается на `list-scroll-offset` от начала.
+    // Растёт при каждом новом отборе: список прокручивается на `list-scroll-offset` от начала,
+    // а если задана `list-scroll-row` (не -1) - к этой строке, по центру.
     in property <int> list-generation;
     in property <length> list-scroll-offset;
+    in property <int> list-scroll-row: -1;
     // Докуда прокручен список сейчас: Rust запоминает это, уходя из всей библиотеки в отбор.
     out property <length> list-scrolled: track-list.scrolled;
     // Сортировка открытого списка (у каждого списка своя), окно «Сортировка», какой это список
@@ -736,6 +738,7 @@ export component AppWindow inherits Window {
                     tracks: root.tracks;
                     generation: root.list-generation;
                     scroll-offset: root.list-scroll-offset;
+                    scroll-row: root.list-scroll-row;
                     current-index: root.current-index;
                     selecting: root.selecting;
                     empty-text: root.tracks-empty-text;

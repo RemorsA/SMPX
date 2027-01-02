@@ -285,16 +285,24 @@ fn volume_step(percent: f32, min: i32, max: i32) -> i32 {
 pub mod dialogs {
     use std::path::{Path, PathBuf};
 
-    use super::super::{Filter, Storage};
+    use super::super::{Filter, Picked, Storage};
 
-    /// Папку выбирают в своём окне плеера (`folders_ui`): системное окно памяти
-    /// (`ACTION_OPEN_DOCUMENT_TREE`) на телефоне пользователя показывало пустые папки
-    /// (29.12.2026), а доступ ко всем файлам у плеера и так есть.
-    pub const OWN_FOLDER_PICKER: bool = true;
-
-    /// Системного окна нет: папку выбирает своё окно (`OWN_FOLDER_PICKER`).
-    pub fn pick_folder(_title: &str, _start: Option<&Path>) -> Option<PathBuf> {
-        None
+    /// Системное окно выбора папки (`FolderActivity`, `ACTION_OPEN_DOCUMENT_TREE`), начинает с
+    /// `start` или с папки Music. Ждёт ответа - звать в своём потоке. Окна в системе нет -
+    /// `NoWindow`: тогда своё окно плеера (`folders_ui`, памяти - `storage`).
+    pub fn pick_folder(_title: &str, start: Option<&Path>) -> Picked {
+        #[cfg(target_os = "android")]
+        {
+            super::java::pick_folder(start).unwrap_or_else(|err| {
+                eprintln!("окно выбора папки не открылось: {err}");
+                Picked::Cancelled
+            })
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = start;
+            Picked::Cancelled
+        }
     }
 
     /// Память телефона (родитель папки Music, обычно `/storage/emulated/0`) и карты памяти
@@ -346,14 +354,16 @@ pub mod dialogs {
 #[cfg(target_os = "android")]
 mod java {
     use std::ffi::c_void;
-    use std::path::PathBuf;
-    use std::sync::OnceLock;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
     use std::time::Duration;
 
     use jni::objects::{JClass, JObject, JString, JValue};
     use jni::refs::Global;
     use jni::sys::{jint, jlong};
     use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str};
+
+    use crate::platform::Picked;
 
     type Result<T> = std::result::Result<T, jni::errors::Error>;
 
@@ -561,6 +571,12 @@ mod java {
             crate::show_now_playing();
             return;
         }
+        if code == FOLDER {
+            if let Some(reply) = &*FOLDER_REPLY.lock().unwrap_or_else(PoisonError::into_inner) {
+                let _ = reply.send(arg);
+            }
+            return;
+        }
         crate::in_main_thread(move |app| super::run_command(app, code, arg));
     }
 
@@ -627,6 +643,60 @@ mod java {
         with_app(|env, _| {
             env.call_static_method(bridge, jni_str!("shutdown"), jni_sig!("()V"), &[])?;
             Ok(())
+        })
+    }
+
+    /// `Bridge.FOLDER`: ответ окна выбора папки (`FolderActivity`), в аргументе - что случилось.
+    const FOLDER: jint = 8;
+    const FOLDER_PICKED: jlong = 1;
+    const FOLDER_UNSUPPORTED: jlong = 2;
+    const FOLDER_OPENED: jlong = 3;
+    const FOLDER_MISSING: jlong = 4;
+    /// Сколько ждать, что окно выбора открылось. Android мог его не открыть (плеер не на экране),
+    /// и без срока кнопка так и осталась бы «Выбор…».
+    const FOLDER_OPEN_WAIT: Duration = Duration::from_secs(10);
+
+    /// Поток, который ждёт ответа окна выбора папки; новое окно заменяет прежнего.
+    static FOLDER_REPLY: Mutex<Option<mpsc::Sender<jlong>>> = Mutex::new(None);
+
+    /// Открывает системное окно выбора папки и ждёт ответа - звать в своём потоке.
+    pub fn pick_folder(start: Option<&Path>) -> Result<Picked> {
+        let Some(bridge) = BRIDGE.get() else {
+            return Ok(Picked::Cancelled);
+        };
+        let start = start.map(Path::to_path_buf).or_else(|| music_folder().ok()).unwrap_or_default();
+        let (sender, reply) = mpsc::channel();
+        *FOLDER_REPLY.lock().unwrap_or_else(PoisonError::into_inner) = Some(sender);
+        with_app(|env, app| {
+            let start = JString::new(env, &*start.to_string_lossy())?;
+            env.call_static_method(
+                bridge,
+                jni_str!("pickFolder"),
+                jni_sig!("(Landroid/content/Context;Ljava/lang/String;)V"),
+                &[JValue::Object(app), JValue::Object(&start)],
+            )?;
+            Ok(())
+        })?;
+        if reply.recv_timeout(FOLDER_OPEN_WAIT) != Ok(FOLDER_OPENED) {
+            return Ok(Picked::Cancelled);
+        }
+        Ok(match reply.recv() {
+            Ok(FOLDER_PICKED) => take_folder(bridge)?.map_or(Picked::Cancelled, Picked::Folder),
+            Ok(FOLDER_UNSUPPORTED) => Picked::NotLocal,
+            Ok(FOLDER_MISSING) => Picked::NoWindow,
+            _ => Picked::Cancelled,
+        })
+    }
+
+    /// Путь, выбранный в окне (`Bridge.takeFolder`).
+    fn take_folder(bridge: &Global<JClass<'static>>) -> Result<Option<PathBuf>> {
+        with_app(|env, _| {
+            let path = env.call_static_method(bridge, jni_str!("takeFolder"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+            if path.is_null() {
+                return Ok(None);
+            }
+            let path = env.cast_local::<JString>(path)?;
+            Ok(Some(PathBuf::from(path.try_to_string(env)?)))
         })
     }
 

@@ -28,7 +28,7 @@ Written in Rust with a [Slint](https://slint.dev) UI: no web engine, no async ru
 - **Bookmarks** inside long tracks (mixes, radio shows, audiobooks): the seek bar splits into parts, the current part is named under it
 - **Tag editor**, including cover art
 - **Interface color from the cover** of the playing track; dark and light themes
-- **Resumes** where you stopped, even after a restart
+- **Resumes** where you stopped, even after a restart: the same track, queue and list
 - English and Russian
 - Formats: MP3, AAC / M4A, FLAC, Ogg Vorbis, WAV
 

@@ -111,6 +111,7 @@ impl App {
             }
         }
         self.ui.set_now_open(handover.now_open);
+        self.show_queue_list(index);
         self.shown_time = None;
         self.show_time();
     }

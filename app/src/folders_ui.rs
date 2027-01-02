@@ -1,8 +1,8 @@
-//! Выбор папки с музыкой («Выбрать…» в настройках). На Linux - окно системы (портал) в своём
-//! потоке, на Android (`dialogs::OWN_FOLDER_PICKER`) - своё окно плеера `FolderPanel`: системное
-//! окно памяти Android на телефоне пользователя показывало пустые папки (29.12.2026), а доступ ко
-//! всем файлам у плеера есть: подпапки читаются напрямую, в фоне. Верхний уровень - памяти
-//! (`dialogs::storage`): память телефона и карты; памяти одна - выше её корня окно не поднимается.
+//! Выбор папки с музыкой («Выбрать…» в настройках): окно системы в своём потоке - на Linux
+//! портал, на Android `ACTION_OPEN_DOCUMENT_TREE` (`FolderActivity`). Окна выбора в системе
+//! Android нет - своё окно плеера `FolderPanel` (доступ ко всем файлам у плеера есть: подпапки
+//! читаются напрямую, в фоне). Его верхний уровень - памяти (`dialogs::storage`): память
+//! телефона и карты; памяти одна - выше её корня окно не поднимается.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use slint::{ModelRc, SharedString, VecModel};
 use crate::app::App;
 use crate::i18n::tr;
 use crate::in_main_thread;
-use crate::platform::{Storage, dialogs};
+use crate::platform::{self, Picked, Storage, dialogs};
 
 /// Что показано в окне выбора.
 #[derive(Default)]
@@ -35,17 +35,13 @@ impl FolderBrowser {
 }
 
 impl App {
-    /// «Выбрать…» у папки с музыкой: окно системы или своё, дальше тот же путь, что у ручного
-    /// ввода: проверка, сохранение, скан. Нет доступа к файлам (Android) - сначала просит его,
-    /// выбор откроется, когда дадут (`pick_after_access`).
+    /// «Выбрать…» у папки с музыкой: окно системы, дальше тот же путь, что у ручного ввода:
+    /// проверка, сохранение, скан. Нет доступа к файлам (Android) - сначала просит его, окно
+    /// выбора откроется, когда доступ дали и плеер снова на экране (`pick_if_access_given`).
     pub fn pick_folder(&mut self) {
         if !self.check_file_access() {
             self.pick_after_access = true;
             self.request_file_access();
-            return;
-        }
-        if dialogs::OWN_FOLDER_PICKER {
-            self.open_folder_picker();
             return;
         }
         // Окно системы блокирует: в своём потоке; пока открыто, «Выбрать…» ждёт.
@@ -60,10 +56,26 @@ impl App {
         });
     }
 
-    /// Выбрано; `None` - закрыли, ничего не выбрав.
-    fn picked(&mut self, dir: Option<PathBuf>) {
-        if let Some(dir) = dir {
-            self.set_music_dir(&dir.to_string_lossy());
+    /// Доступ к файлам дали, а папку просили выбрать: открыть окно выбора. Пока сверху экран
+    /// настроек системы, Android не даст открыть окно выбора - тогда, когда плеер снова на экране
+    /// (`window_shown`).
+    pub(crate) fn pick_if_access_given(&mut self) {
+        if self.pick_after_access && !self.window_hidden && platform::file_access() {
+            self.pick_after_access = false;
+            self.pick_folder();
+        }
+    }
+
+    /// Ответ окна системы.
+    fn picked(&mut self, picked: Picked) {
+        match picked {
+            Picked::Folder(dir) => self.set_music_dir(&dir.to_string_lossy()),
+            Picked::Cancelled => {}
+            Picked::NotLocal => self.ui.set_settings_error(
+                tr("Выберите папку в памяти телефона или на карте памяти", "Choose a folder in the phone storage or on the memory card")
+                    .into(),
+            ),
+            Picked::NoWindow => self.open_folder_picker(),
         }
     }
 
@@ -109,7 +121,7 @@ impl App {
             return;
         };
         self.ui.set_folders_open(false);
-        self.picked(Some(dir));
+        self.picked(Picked::Folder(dir));
     }
 
     fn show_folder(&mut self, dir: Option<PathBuf>) {

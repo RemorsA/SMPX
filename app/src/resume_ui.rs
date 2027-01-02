@@ -1,8 +1,8 @@
-//! Что переживает перезапуск плеера: громкость и место в треке.
+//! Что переживает перезапуск плеера: громкость, место в треке и список, из которого очередь.
 
 use std::time::Duration;
 
-use player_core::resume::Resume;
+use player_core::resume::{QueueList, Resume};
 use slint::TimerMode;
 
 use crate::app::App;
@@ -32,22 +32,28 @@ impl App {
         });
     }
 
-    /// Запоминает трек и место в нём. `force` - сразу (пауза, смена трека, выход); иначе -
-    /// только если место ушло от записанного на `PLACE_SAVE_STEP`. Трека нет - запомненное
-    /// остаётся: папка с музыкой могла быть недоступна, а в следующий раз найдётся.
+    /// Запоминает трек, место в нём и список очереди. `force` - сразу (пауза, смена трека,
+    /// выход); иначе - только если место ушло от записанного на `PLACE_SAVE_STEP`. Трека нет -
+    /// запомненное остаётся: папка с музыкой могла быть недоступна, а в следующий раз найдётся.
     pub(crate) fn remember_place(&mut self, force: bool) {
         if self.current_path.is_none() {
             return;
         }
         let position = self.position();
+        let queue = self.queue_list();
         let saved = &self.resume_saved;
-        if saved.path == self.current_path {
+        if saved.path == self.current_path && saved.queue == queue {
             let moved = position.abs_diff(saved.position());
             if moved.is_zero() || (!force && moved < PLACE_SAVE_STEP) {
                 return;
             }
         }
-        self.save_place(Resume::new(self.current_path.clone(), position));
+        self.save_place(Resume::new(self.current_path.clone(), position, queue));
+    }
+
+    /// Из какого списка очередь; очередь из открытых файлов (`opened_ui`) - `None`.
+    fn queue_list(&self) -> Option<QueueList> {
+        self.queue_files.is_none().then(|| QueueList::of(self.queue_query.as_ref()))
     }
 
     /// Играющий трек удалили: продолжать не с чего.
@@ -68,7 +74,8 @@ impl App {
     }
 
     /// Первый скан прочитан: трек, на котором остановились, встаёт в футер на паузе с того же
-    /// места. Очередь - треки его папки. Трека больше нет или уже что-то выбрали - ничего.
+    /// места. Очередь - тот же список, что и до выхода, он же открыт в окне и прокручен к треку.
+    /// Трека больше нет или уже что-то выбрали - ничего.
     pub(crate) fn restore_place(&mut self) {
         // Плеер приехал из другого потока: играет дальше его трек, а не записанное место.
         if let Some(handover) = self.handover.take() {
@@ -93,8 +100,17 @@ impl App {
             }
             return;
         };
-        // Очередь - треки папки, где лежит отложенный трек.
-        self.queue_folder_of(index);
+        // Списка больше нет, трека в нём нет или он не записан - очередь из треков папки трека.
+        let saved = resume.queue.as_ref().map(QueueList::query).map(|query| (self.select(query.as_ref()), query));
+        match saved {
+            Some((queue, query)) if queue.contains(&index) => {
+                self.queue = queue;
+                self.queue_query = query;
+                self.queue_files = None;
+            }
+            _ => self.queue_folder_of(index),
+        }
+        self.show_queue_list(index);
         self.park(index, resume.position());
     }
 

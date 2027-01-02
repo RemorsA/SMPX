@@ -7,6 +7,18 @@
 /// Файлы какого вида показывать в диалоге: подпись и расширения.
 pub type Filter<'a> = (&'a str, &'a [&'a str]);
 
+/// Чем кончилось окно системы для выбора папки (`dialogs::pick_folder`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Picked {
+    Folder(std::path::PathBuf),
+    /// Закрыли, ничего не выбрав.
+    Cancelled,
+    /// Выбрали папку не в памяти устройства (облако): пути у неё нет.
+    NotLocal,
+    /// Окна выбора в системе нет (Android): папку выбирает своё окно плеера (`folders_ui`).
+    NoWindow,
+}
+
 /// Память, с которой начинается своё окно выбора папки (`dialogs::storage`): подпись и корень.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Storage {
@@ -74,9 +86,8 @@ mod tests {
         android::send_to_back();
 
         let filter = ("Toml", &["toml"][..]);
-        assert_eq!(android::dialogs::pick_folder("t", None), None);
-        // Папку на Android выбирает своё окно; памятей для него вне Android нет.
-        const { assert!(android::dialogs::OWN_FOLDER_PICKER) };
+        // Окна системы без Java нет; памятей для своего окна вне Android тоже.
+        assert_eq!(android::dialogs::pick_folder("t", None), super::Picked::Cancelled);
         assert_eq!(android::dialogs::storage(), Vec::new());
         assert_eq!(android::dialogs::pick_file("t", Some(Path::new("/")), filter), None);
 
